@@ -23,11 +23,35 @@ function getApiBase(): string {
   return "";
 }
 
+const API_KEY_STORAGE = "airdrop-alpha-api-key";
+
+export function getStoredApiKey(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return localStorage.getItem(API_KEY_STORAGE) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setStoredApiKey(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const cleaned = key.trim();
+    if (cleaned) localStorage.setItem(API_KEY_STORAGE, cleaned);
+    else localStorage.removeItem(API_KEY_STORAGE);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const apiKey = getStoredApiKey();
   const res = await fetch(`${getApiBase()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(apiKey ? { "X-API-Key": apiKey } : {}),
       ...(init?.headers || {}),
     },
     cache: "no-store",

@@ -85,12 +85,26 @@ export interface TokenomicsData {
 export interface AirdropEstimate {
   expected_fdv_usd: number;
   estimated_wallets: number;
+  initial_drop_pct?: number;
+  annualized_fee_yield_pct?: number | null;
   conservative_usd: number;
   base_usd: number;
   optimistic_usd: number;
-  unlock_risk: "BAIXO" | "MÉDIO" | "ALTO" | string;
-  insider_allocation_pct: number;
+  unlock_risk: "BAIXO" | "MÉDIO" | "ALTO" | "INDEFINIDO" | string;
+  insider_allocation_pct: number | null;
   tge_strategy: string;
+  calibration_note?: string;
+}
+
+export interface ScoreHistoryEntry {
+  id: number;
+  project_id: number;
+  score: number;
+  verdict: string;
+  analysis_mode: string;
+  tvl_usd: number | null;
+  fees_30d_usd: number | null;
+  recorded_at: string;
 }
 
 export interface DeepMetrics {
@@ -274,6 +288,7 @@ export interface ProjectDetail {
   updated_at: string;
   tasks: AirdropTask[];
   roadmap_snapshots: RoadmapSnapshot[];
+  score_history?: ScoreHistoryEntry[];
 }
 
 export interface DashboardStats {
@@ -297,6 +312,7 @@ export interface HealthStatus {
   gemini_configured: boolean;
   gemini_model: string;
   telegram_configured: boolean;
+  auth_required?: boolean;
   monitor_interval_minutes: number;
   scheduler_running: boolean;
 }

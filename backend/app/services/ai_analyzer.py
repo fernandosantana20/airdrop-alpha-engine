@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from typing import List, Tuple
 
 from app.config import get_settings
@@ -204,29 +205,38 @@ Notes: {' | '.join(onchain.source_notes)}
         last_exc: Exception | None = None
         response = None
         for model_name in candidate_models:
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt_context,
-                    config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_PROMPT,
-                        response_mime_type="application/json",
-                        response_schema=DueDiligenceReport,
-                        temperature=0.2,
-                    ),
-                )
-                logger.info("Gemini analysis succeeded with model: %s", model_name)
+            for attempt in range(2):
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt_context,
+                        config=types.GenerateContentConfig(
+                            system_instruction=SYSTEM_PROMPT,
+                            response_mime_type="application/json",
+                            response_schema=DueDiligenceReport,
+                            temperature=0.2,
+                        ),
+                    )
+                    logger.info("Gemini analysis succeeded with model: %s", model_name)
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    err_str = str(exc)
+                    is_transient = any(
+                        tok in err_str for tok in ("503", "500", "UNAVAILABLE", "DEADLINE_EXCEEDED", "timeout")
+                    )
+                    if is_transient and attempt == 0:
+                        time.sleep(1.2)
+                        continue
+                    if any(
+                        tok in err_str
+                        for tok in ("404", "NOT_FOUND", "no longer available", "429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")
+                    ):
+                        logger.warning("Gemini model %s unavailable/exhausted, trying next...", model_name)
+                        break
+                    raise
+            if response is not None:
                 break
-            except Exception as exc:
-                last_exc = exc
-                err_str = str(exc)
-                if any(
-                    tok in err_str
-                    for tok in ("404", "NOT_FOUND", "no longer available", "429", "RESOURCE_EXHAUSTED")
-                ):
-                    logger.warning("Gemini model %s unavailable/exhausted, trying next...", model_name)
-                    continue
-                raise
 
         if response is None:
             raise last_exc or RuntimeError(

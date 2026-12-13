@@ -99,9 +99,14 @@ export function TokenomicsPieChart({ deepMetrics }: TokenomicsPieChartProps) {
       </div>
 
       {slices.length === 0 ? (
-        <p className="mt-4 text-xs text-fg-muted">
-          Clique em reanalisar (↻) no topo para gerar o gráfico de tokenomics.
-        </p>
+        <div className="mt-4 rounded-xl border border-dashed border-border bg-canvas/60 p-4 text-center">
+          <p className="text-xs font-medium text-fg-secondary">
+            Alocação oficial de tokenomics não divulgada
+          </p>
+          <p className="mt-1 text-[11px] text-fg-muted">
+            O gráfico de pizza só é exibido quando os percentuais reais estão publicados na documentação do projeto (sem estimativas genéricas).
+          </p>
+        </div>
       ) : (
         <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row">
           {/* Interactive SVG Donut / Pie Chart */}

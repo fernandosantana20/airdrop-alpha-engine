@@ -126,6 +126,30 @@ class TelegramNotifier:
         )
         return await self.send_message(msg)
 
+    async def send_score_change_alert(
+        self,
+        project_name: str,
+        url: str,
+        old_score: int,
+        new_score: int,
+        old_verdict: str,
+        new_verdict: str,
+    ) -> Dict[str, object]:
+        safe_name = html.escape(project_name)
+        safe_url = html.escape(url)
+        delta = new_score - old_score
+        arrow = "📈" if delta > 0 else "📉"
+        sign = "+" if delta > 0 else ""
+
+        msg = (
+            f"{arrow} <b>MUDANÇA DE SCORE — {safe_name}</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"📊 <b>Score:</b> <code>{old_score}</code> → <code>{new_score}/100</code> (<b>{sign}{delta}</b>)\n"
+            f"🏷 <b>Veredito:</b> {html.escape(old_verdict)} → <b>{html.escape(new_verdict)}</b>\n"
+            f"🔗 <a href=\"{safe_url}\">{safe_url}</a>"
+        )
+        return await self.send_message(msg)
+
     async def send_test_alert(self) -> Dict[str, object]:
         msg = (
             "✅ <b>Airdrop Alpha &amp; Due Diligence Engine</b>\n"

@@ -632,10 +632,15 @@ export function ProjectDetailPanel({
                               ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                               : project.deep_metrics.airdrop_estimate.unlock_risk === "MÉDIO"
                               ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                              : project.deep_metrics.airdrop_estimate.unlock_risk === "INDEFINIDO"
+                              ? "bg-elevated text-fg-muted"
                               : "bg-rose-500/15 text-rose-700 dark:text-rose-400"
                           }`}
                         >
-                          Risco Unlock: {project.deep_metrics.airdrop_estimate.unlock_risk} (Insiders {project.deep_metrics.airdrop_estimate.insider_allocation_pct}%)
+                          Risco Unlock: {project.deep_metrics.airdrop_estimate.unlock_risk}
+                          {project.deep_metrics.airdrop_estimate.insider_allocation_pct != null
+                            ? ` (Insiders ${project.deep_metrics.airdrop_estimate.insider_allocation_pct}%)`
+                            : ""}
                         </span>
                       </div>
 
@@ -666,6 +671,11 @@ export function ProjectDetailPanel({
                         <strong className="text-fg">Estratégia TGE:</strong>{" "}
                         {project.deep_metrics.airdrop_estimate.tge_strategy}
                       </p>
+                      {project.deep_metrics.airdrop_estimate.calibration_note && (
+                        <p className="mt-1 text-[10px] text-fg-muted">
+                          {project.deep_metrics.airdrop_estimate.calibration_note}
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -786,9 +796,53 @@ export function ProjectDetailPanel({
 
             {/* Score Breakdown */}
             <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
-                Auditoria Fundamentalista (6 Pilares)
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+                  Auditoria Fundamentalista (6 Pilares)
+                </h3>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                    project.analysis_mode === "gemini"
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                      : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                  }`}
+                >
+                  {project.analysis_mode === "gemini"
+                    ? "Análise por Gemini AI"
+                    : "Modo Heurístico (Fallback)"}
+                </span>
+              </div>
+
+              {project.score_history && project.score_history.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-canvas px-3 py-2 text-[11px]">
+                  <span className="mr-1 font-medium text-fg-muted">Histórico:</span>
+                  {project.score_history.slice(0, 6).reverse().map((h, i, arr) => {
+                    const prev = i > 0 ? arr[i - 1].score : null;
+                    const delta = prev !== null ? h.score - prev : null;
+                    return (
+                      <span
+                        key={h.id}
+                        className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 font-mono-code text-[10px] text-fg"
+                      >
+                        {formatRelativeDate(h.recorded_at).split(",")[0]}:{" "}
+                        <strong>{h.score}</strong>
+                        {delta !== null && delta !== 0 && (
+                          <span
+                            className={
+                              delta > 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
+                            }
+                          >
+                            ({delta > 0 ? "+" : ""}
+                            {delta})
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
               <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
                 {BREAKDOWN_META.map(({ key, label, max }) => {
                   const val = project.score_breakdown?.[key] ?? 0;

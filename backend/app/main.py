@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -12,7 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import AirdropTask, Project, RoadmapSnapshot, get_db, init_db
+from app.database import AirdropTask, Project, RoadmapSnapshot, ScoreHistory, get_db, init_db
+from app.security import enforce_rate_limit, require_api_key
 from app.schemas import (
     AnalyzeProjectRequest,
     DashboardStatsResponse,
@@ -34,7 +36,7 @@ from app.services.deep_research import build_deep_metrics
 from app.services.monitor import RoadmapMonitor
 from app.services.notifier import TelegramNotifier
 from app.services.onchain_data import DefiLlamaClient
-from app.services.scraper import Web3Scraper, normalize_url
+from app.services.scraper import Web3Scraper, extract_domain, infer_name_from_domain, normalize_url
 from app.services.wallet_checker import check_wallet_anti_sybil
 
 logging.basicConfig(
@@ -100,6 +102,7 @@ async def health_check() -> HealthResponse:
         gemini_configured=settings.has_gemini_key,
         gemini_model=settings.gemini_model,
         telegram_configured=settings.has_telegram_config,
+        auth_required=settings.is_auth_enabled,
         monitor_interval_minutes=settings.monitor_interval_minutes,
         scheduler_running=scheduler.running,
     )
@@ -239,7 +242,14 @@ def get_project_detail(
     return ProjectDetailResponse.model_validate(project)
 
 
-@app.post("/api/projects/analyze", response_model=ProjectDetailResponse)
+@app.post(
+    "/api/projects/analyze",
+    response_model=ProjectDetailResponse,
+    dependencies=[
+        Depends(require_api_key),
+        Depends(enforce_rate_limit("analyze", max_per_minute=12)),
+    ],
+)
 async def analyze_project(
     payload: AnalyzeProjectRequest, db: Session = Depends(get_db)
 ) -> ProjectDetailResponse:
@@ -249,33 +259,42 @@ async def analyze_project(
     if existing and not payload.force_refresh:
         return ProjectDetailResponse.model_validate(existing)
 
+    previous_score = existing.fundamental_score if existing else None
+    previous_verdict = existing.verdict if existing else None
+
     scraper = Web3Scraper()
     defillama = DefiLlamaClient()
     analyzer = AIDueDiligenceAnalyzer()
     notifier = TelegramNotifier()
 
-    # 1. Scrape website, docs, roadmap, and GitHub
-    scraped = await scraper.scrape_project(
-        url=normalized,
-        explicit_docs_url=str(payload.docs_url) if payload.docs_url else None,
+    inferred_domain = extract_domain(normalized)
+    inferred_name = infer_name_from_domain(inferred_domain)
+    inferred_slug = _slugify(inferred_name)
+
+    # Phase 1: Run scraping, DefiLlama, 5 airdrop platforms, and Galxe IN PARALLEL
+    scraped, onchain, airdrop_platforms, galxe_space = await asyncio.gather(
+        scraper.scrape_project(
+            url=normalized,
+            explicit_docs_url=str(payload.docs_url) if payload.docs_url else None,
+        ),
+        defillama.fetch_metrics(
+            project_name=inferred_name,
+            domain=inferred_domain,
+        ),
+        check_airdrop_platforms(
+            project_name=inferred_name,
+            slug=inferred_slug,
+        ),
+        fetch_galxe_space(inferred_name),
     )
 
-    # 2. Enrich with DefiLlama on-chain & VC funding data
-    onchain = await defillama.fetch_metrics(
-        project_name=scraped.inferred_name,
-        domain=scraped.domain,
-    )
-
-    # 3. Run AI Due Diligence (Gemini Structured Outputs or heuristic fallback)
+    # Phase 2: Run AI Due Diligence (Gemini Structured Outputs with retry or heuristic fallback)
     report, analysis_mode = await analyzer.analyze(scraped, onchain)
 
-    # 4. Check ranking on the 5 airdrop platforms + Galxe active quests in parallel
-    resolved_slug = onchain.slug or _slugify(report.project_name)
-    airdrop_platforms = await check_airdrop_platforms(
-        project_name=report.project_name,
-        slug=resolved_slug,
-    )
-    galxe_space = await fetch_galxe_space(report.project_name)
+    # If Gemini/DefiLlama resolved a substantially different name than domain, enrich Galxe if missed
+    resolved_name = report.project_name
+    if not galxe_space and resolved_name.lower() != inferred_name.lower():
+        galxe_space = await fetch_galxe_space(resolved_name)
 
     now = datetime.now(timezone.utc)
     if existing:
@@ -394,11 +413,36 @@ async def analyze_project(
             )
         )
 
+    # Record Score History snapshot
+    db.add(
+        ScoreHistory(
+            project_id=project.id,
+            score=project.fundamental_score,
+            verdict=project.verdict,
+            analysis_mode=analysis_mode,
+            tvl_usd=project.tvl_usd,
+            fees_30d_usd=onchain.fees_30d_usd,
+            recorded_at=now,
+        )
+    )
+
     db.commit()
     db.refresh(project)
 
-    # Notify Telegram automatically if project is approved (Score >= 70)
-    if project.fundamental_score >= 70:
+    # Notify Telegram on score upgrades/drops or newly approved projects
+    if previous_score is not None and previous_verdict is not None:
+        crossed_approved = previous_score < 70 and project.fundamental_score >= 70
+        big_delta = abs(project.fundamental_score - previous_score) >= 10
+        if crossed_approved or big_delta:
+            await notifier.send_score_change_alert(
+                project_name=project.name,
+                url=project.url,
+                old_score=previous_score,
+                new_score=project.fundamental_score,
+                old_verdict=previous_verdict,
+                new_verdict=project.verdict,
+            )
+    elif project.fundamental_score >= 70:
         await notifier.send_project_approved_alert(
             project_name=project.name,
             url=project.url,
@@ -415,7 +459,10 @@ async def analyze_project(
     return ProjectDetailResponse.model_validate(project)
 
 
-@app.delete("/api/projects/{project_id}")
+@app.delete(
+    "/api/projects/{project_id}",
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("write"))],
+)
 def delete_project(project_id: int, db: Session = Depends(get_db)) -> dict:
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
@@ -425,7 +472,11 @@ def delete_project(project_id: int, db: Session = Depends(get_db)) -> dict:
     return {"deleted": True, "id": project_id}
 
 
-@app.patch("/api/projects/{project_id}/monitoring", response_model=ProjectDetailResponse)
+@app.patch(
+    "/api/projects/{project_id}/monitoring",
+    response_model=ProjectDetailResponse,
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("write"))],
+)
 def update_monitoring(
     project_id: int,
     payload: MonitorToggleRequest,
@@ -442,7 +493,11 @@ def update_monitoring(
     return ProjectDetailResponse.model_validate(project)
 
 
-@app.patch("/api/projects/{project_id}/referral", response_model=ProjectDetailResponse)
+@app.patch(
+    "/api/projects/{project_id}/referral",
+    response_model=ProjectDetailResponse,
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("write"))],
+)
 def update_project_referral(
     project_id: int,
     payload: UpdateReferralRequest,
@@ -466,7 +521,11 @@ def update_project_referral(
     return ProjectDetailResponse.model_validate(project)
 
 
-@app.patch("/api/projects/{project_id}/tracker", response_model=ProjectDetailResponse)
+@app.patch(
+    "/api/projects/{project_id}/tracker",
+    response_model=ProjectDetailResponse,
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("write"))],
+)
 def update_project_tracker(
     project_id: int,
     payload: UpdateTrackerRequest,
@@ -486,7 +545,11 @@ def update_project_tracker(
     return ProjectDetailResponse.model_validate(project)
 
 
-@app.post("/api/projects/{project_id}/check-updates", response_model=MonitorCheckResponse)
+@app.post(
+    "/api/projects/{project_id}/check-updates",
+    response_model=MonitorCheckResponse,
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("monitor", max_per_minute=15))],
+)
 async def check_project_updates(
     project_id: int, db: Session = Depends(get_db)
 ) -> MonitorCheckResponse:
@@ -496,13 +559,25 @@ async def check_project_updates(
     return await roadmap_monitor.check_project(db, project)
 
 
-@app.get("/api/monitor/run-all", response_model=List[MonitorCheckResponse])
-@app.post("/api/monitor/run-all", response_model=List[MonitorCheckResponse])
+@app.get(
+    "/api/monitor/run-all",
+    response_model=List[MonitorCheckResponse],
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("monitor", max_per_minute=6))],
+)
+@app.post(
+    "/api/monitor/run-all",
+    response_model=List[MonitorCheckResponse],
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("monitor", max_per_minute=6))],
+)
 async def run_all_monitors() -> List[MonitorCheckResponse]:
     return await roadmap_monitor.run_scheduled_check()
 
 
-@app.patch("/api/tasks/{task_id}", response_model=TaskResponse)
+@app.patch(
+    "/api/tasks/{task_id}",
+    response_model=TaskResponse,
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("write"))],
+)
 def toggle_task(
     task_id: int, payload: TaskToggleRequest, db: Session = Depends(get_db)
 ) -> TaskResponse:
@@ -516,13 +591,19 @@ def toggle_task(
     return TaskResponse.model_validate(task)
 
 
-@app.post("/api/notifications/test")
+@app.post(
+    "/api/notifications/test",
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("notify", max_per_minute=6))],
+)
 async def test_telegram_notification() -> dict:
     notifier = TelegramNotifier()
     return await notifier.send_test_alert()
 
 
-@app.post("/api/wallet/check")
+@app.post(
+    "/api/wallet/check",
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("wallet", max_per_minute=15))],
+)
 async def check_wallet_health(payload: WalletCheckRequest) -> dict:
     try:
         return await check_wallet_anti_sybil(payload.address)

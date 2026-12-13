@@ -430,30 +430,13 @@ def extract_tokenomics_distribution(
             "slices": slices,
         }
 
-    # Transparent benchmark fallback when official tokenomics aren't published yet
-    if is_tokenless:
-        slices = [
-            {"label": "Comunidade & Airdrop", "key": "community", "percentage": 30.0, "color": "#10b981"},
-            {"label": "Ecossistema & Tesouraria", "key": "ecosystem", "percentage": 25.0, "color": "#3b82f6"},
-            {"label": "Investidores & Backers", "key": "investors", "percentage": 20.0, "color": "#8b5cf6"},
-            {"label": "Time & Contribuidores", "key": "team", "percentage": 18.0, "color": "#f59e0b"},
-            {"label": "Liquidez & Fundação", "key": "liquidity", "percentage": 7.0, "color": "#06b6d4"},
-        ]
-        return {
-            "source": "benchmark_pre_tge",
-            "source_label": "Estimativa Benchmark Pré-TGE (Tokenomics não divulgada)",
-            "slices": slices,
-        }
-
-    slices = [
-        {"label": "Comunidade & Incentivos", "key": "community", "percentage": 35.0, "color": "#10b981"},
-        {"label": "Ecossistema & Tesouraria", "key": "ecosystem", "percentage": 25.0, "color": "#3b82f6"},
-        {"label": "Investidores", "key": "investors", "percentage": 18.0, "color": "#8b5cf6"},
-        {"label": "Time & Advisors", "key": "team", "percentage": 15.0, "color": "#f59e0b"},
-        {"label": "Liquidez & Reserva", "key": "liquidity", "percentage": 7.0, "color": "#06b6d4"},
-    ]
+    # Honest empty state when official tokenomics percentages aren't published in docs
     return {
-        "source": "benchmark_mercado",
-        "source_label": "Estimativa Benchmark (Alocação exata não encontrada nos docs)",
-        "slices": slices,
+        "source": "nao_divulgado",
+        "source_label": (
+            "Tokenomics oficial ainda não divulgada (Pré-TGE)"
+            if is_tokenless
+            else "Percentuais de alocação não encontrados na documentação pública"
+        ),
+        "slices": [],
     }

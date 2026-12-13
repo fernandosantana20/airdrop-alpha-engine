@@ -127,6 +127,15 @@ export function ProjectCard({ project, onSelect, onDelete }: ProjectCardProps) {
             Hack
           </span>
         )}
+        <span
+          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+            project.analysis_mode === "gemini"
+              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+              : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+          }`}
+        >
+          {project.analysis_mode === "gemini" ? "IA" : "Heurístico"}
+        </span>
       </div>
 
       {/* Metrics & Quick Links */}

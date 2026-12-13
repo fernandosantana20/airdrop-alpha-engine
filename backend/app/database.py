@@ -134,6 +134,12 @@ class Project(Base):
         cascade="all, delete-orphan",
         order_by="RoadmapSnapshot.detected_at.desc()",
     )
+    score_history = relationship(
+        "ScoreHistory",
+        back_populates="project",
+        cascade="all, delete-orphan",
+        order_by="ScoreHistory.recorded_at.desc()",
+    )
 
 
 class AirdropTask(Base):
@@ -173,6 +179,31 @@ class RoadmapSnapshot(Base):
     detected_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     project = relationship("Project", back_populates="roadmap_snapshots")
+
+
+class ScoreHistory(Base):
+    __tablename__ = "score_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    score = Column(Integer, nullable=False)
+    verdict = Column(String(32), nullable=False)
+    analysis_mode = Column(String(32), nullable=False, default="gemini")
+    tvl_usd = Column(Float, nullable=True)
+    fees_30d_usd = Column(Float, nullable=True)
+    recorded_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    project = relationship("Project", back_populates="score_history")
+
+
+class ExternalCache(Base):
+    __tablename__ = "external_cache"
+
+    key = Column(String(120), primary_key=True)
+    payload_json = Column(Text, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 def init_db() -> None:

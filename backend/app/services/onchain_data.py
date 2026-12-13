@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 import httpx
+
+from app.database import ExternalCache, SessionLocal
 
 logger = logging.getLogger(__name__)
 
@@ -17,11 +21,11 @@ DEFILLAMA_PROTOCOL_DETAIL_URL = "https://api.llama.fi/protocol/{slug}"
 DEFILLAMA_FEES_SUMMARY_URL = "https://api.llama.fi/summary/fees/{slug}"
 DEFILLAMA_HACKS_URL = "https://api.llama.fi/hacks"
 
-# In-memory TTL cache to avoid re-fetching DefiLlama catalogs on every request
+# L1 in-memory + L2 Neon Postgres persistent cache
 _CACHE: Dict[str, Any] = {
-    "protocols": {"data": None, "fetched_at": 0.0, "ttl": 900.0},
-    "chains": {"data": None, "fetched_at": 0.0, "ttl": 900.0},
-    "hacks": {"data": None, "fetched_at": 0.0, "ttl": 1800.0},
+    "protocols": {"data": None, "fetched_at": 0.0, "ttl": 1800.0},
+    "chains": {"data": None, "fetched_at": 0.0, "ttl": 1800.0},
+    "hacks": {"data": None, "fetched_at": 0.0, "ttl": 3600.0},
 }
 
 
@@ -89,11 +93,55 @@ class DefiLlamaClient:
     def __init__(self, timeout: float = 20.0) -> None:
         self.timeout = timeout
 
+    def _read_db_cache(self, cache_key: str, ttl: float) -> Any:
+        db = SessionLocal()
+        try:
+            row = db.query(ExternalCache).filter(ExternalCache.key == cache_key).first()
+            if not row or not row.updated_at:
+                return None
+            updated = row.updated_at
+            if updated.tzinfo is None:
+                updated = updated.replace(tzinfo=timezone.utc)
+            age = (datetime.now(timezone.utc) - updated).total_seconds()
+            if age < ttl:
+                return json.loads(row.payload_json)
+        except Exception as exc:
+            logger.debug("DB cache read skipped for %s: %s", cache_key, exc)
+        finally:
+            db.close()
+        return None
+
+    def _write_db_cache(self, cache_key: str, data: Any) -> None:
+        db = SessionLocal()
+        try:
+            serialized = json.dumps(data, separators=(",", ":"))
+            row = db.query(ExternalCache).filter(ExternalCache.key == cache_key).first()
+            now_dt = datetime.now(timezone.utc)
+            if row:
+                row.payload_json = serialized
+                row.updated_at = now_dt
+            else:
+                db.add(ExternalCache(key=cache_key, payload_json=serialized, updated_at=now_dt))
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            logger.debug("DB cache write skipped for %s: %s", cache_key, exc)
+        finally:
+            db.close()
+
     async def _get_cached_json(self, cache_key: str, url: str) -> Any:
         entry = _CACHE[cache_key]
         now = time.time()
+        # L1: in-memory cache
         if entry["data"] is not None and (now - entry["fetched_at"]) < entry["ttl"]:
             return entry["data"]
+
+        # L2: persistent Postgres/SQLite cache (survives Vercel cold starts)
+        db_data = self._read_db_cache(cache_key, entry["ttl"])
+        if db_data is not None:
+            entry["data"] = db_data
+            entry["fetched_at"] = now
+            return db_data
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
@@ -102,6 +150,7 @@ class DefiLlamaClient:
                 data = resp.json()
                 entry["data"] = data
                 entry["fetched_at"] = now
+                self._write_db_cache(cache_key, data)
                 return data
         except Exception as exc:
             logger.warning("DefiLlama request failed for %s: %s", url, exc)

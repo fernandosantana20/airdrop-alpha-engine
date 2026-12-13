@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUpDown, Radar, Search, Send, Wallet, X } from "lucide-react";
+import { ArrowUpDown, KeyRound, Radar, Search, Send, Wallet, X } from "lucide-react";
 import type {
   DashboardStats,
   HealthStatus,
   ProjectDetail,
   ProjectListItem,
 } from "@/types/airdrop";
-import { api, formatUsd } from "@/lib/api";
+import { api, formatUsd, getStoredApiKey, setStoredApiKey } from "@/lib/api";
 import { AnalyzeForm } from "@/components/AnalyzeForm";
 import { DiscoverRadar } from "@/components/DiscoverRadar";
 import { ProjectCard } from "@/components/ProjectCard";
@@ -40,6 +40,8 @@ export default function DashboardPage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isRunningMonitor, setIsRunningMonitor] = useState(false);
   const [showWalletModal, setShowWalletModal] = useState(false);
+  const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState("");
   const [banner, setBanner] = useState<{
     type: "error" | "success" | "info";
     text: string;
@@ -283,6 +285,19 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {health?.auth_required && (
+              <button
+                onClick={() => {
+                  setApiKeyInput(getStoredApiKey());
+                  setShowApiKeyModal(true);
+                }}
+                title="Configurar chave de acesso da API (X-API-Key)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+              >
+                <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden md:inline">Chave</span>
+              </button>
+            )}
             {health && (
               <span className="hidden md:inline-flex h-8 items-center rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary">
                 {health.gemini_configured ? "Gemini" : "Heurístico"}
@@ -523,6 +538,50 @@ export default function DashboardPage() {
       {/* On-Demand Anti-Sybil Wallet Health Modal */}
       {showWalletModal && (
         <WalletCheckerModal onClose={() => setShowWalletModal(false)} />
+      )}
+
+      {/* Optional API Access Key Modal (when API_ACCESS_KEY is enabled on Vercel) */}
+      {showApiKeyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-canvas p-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h2 className="text-sm font-semibold text-fg">Chave de Acesso da API</h2>
+              <button
+                onClick={() => setShowApiKeyModal(false)}
+                className="rounded-lg border border-border bg-surface p-1 text-fg-muted hover:text-fg"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-3 text-xs text-fg-secondary">
+              Cole a <code className="font-mono-code">API_ACCESS_KEY</code> configurada na Vercel para liberar análises, edições e exclusões neste navegador.
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setStoredApiKey(apiKeyInput);
+                setShowApiKeyModal(false);
+                setBanner({ type: "success", text: "Chave de acesso salva neste navegador." });
+                loadData();
+              }}
+              className="mt-3 flex gap-2"
+            >
+              <input
+                type="password"
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder="Sua API_ACCESS_KEY"
+                className="flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-base sm:text-xs text-fg focus:border-border-strong focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-btn px-4 py-2 text-xs font-medium text-btn-fg hover:opacity-90"
+              >
+                Salvar
+              </button>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

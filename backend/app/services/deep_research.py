@@ -437,75 +437,111 @@ def build_deep_metrics(
         else None
     )
 
-    # Insider allocation & unlock pressure risk
+    # Insider allocation & unlock pressure risk (only when official slices exist)
     slices = tokenomics.get("slices", [])
-    insider_pct = round(
-        sum(
-            float(s.get("percentage", 0))
-            for s in slices
-            if s.get("key") in ("investors", "team")
-        ),
-        1,
+    has_official_tokenomics = tokenomics.get("source") == "documentacao" and len(slices) > 0
+    insider_pct = (
+        round(
+            sum(
+                float(s.get("percentage", 0))
+                for s in slices
+                if s.get("key") in ("investors", "team")
+            ),
+            1,
+        )
+        if has_official_tokenomics
+        else None
     )
-    community_pct = round(
-        sum(
-            float(s.get("percentage", 0))
-            for s in slices
-            if s.get("key") == "community"
-        ),
-        1,
-    ) or 30.0
+    community_pct = (
+        round(
+            sum(
+                float(s.get("percentage", 0))
+                for s in slices
+                if s.get("key") == "community"
+            ),
+            1,
+        )
+        if has_official_tokenomics
+        else None
+    )
 
-    if (float_pct is not None and float_pct < 18.0) or insider_pct >= 42.0:
+    if (float_pct is not None and float_pct < 18.0) or (insider_pct is not None and insider_pct >= 42.0):
         unlock_risk = "ALTO"
         tge_strategy = "Low-float ou alta fatia de insiders: priorize realizar lucro parcial (50-75%) no TGE."
-    elif (float_pct is not None and float_pct < 35.0) or insider_pct >= 32.0:
+    elif (float_pct is not None and float_pct < 35.0) or (insider_pct is not None and insider_pct >= 32.0):
         unlock_risk = "MÉDIO"
         tge_strategy = "Realize o custo/lucro inicial no TGE e mantenha parcela menor para staking/governança."
+    elif float_pct is None and insider_pct is None:
+        unlock_risk = "INDEFINIDO"
+        tge_strategy = "Tokenomics ainda não publicada — acompanhe anúncio de alocação/vesting antes do TGE."
     else:
         unlock_risk = "BAIXO"
         tge_strategy = "Distribuição comunitária saudável: boa margem para segurar parte ou farmar Season 2."
 
-    # Airdrop Payout Estimator per Wallet (Conservador / Base / Otimista)
+    # Calibrated Airdrop Payout Estimator using historical Web3 benchmarks
+    # (Arbitrum ~11.6% / $1.2B, Optimism ~5% / $250M, Ether.fi ~6% / $240M, Jito ~10% / $225M, EigenLayer ~5%)
+    annualized_fee_yield_pct = (
+        round(((onchain.fees_30d_usd * 12.0) / onchain.tvl_usd) * 100.0, 2)
+        if onchain.fees_30d_usd and onchain.tvl_usd and onchain.tvl_usd > 0
+        else None
+    )
+
     if onchain.fdv_usd and onchain.fdv_usd > 0:
         expected_fdv = onchain.fdv_usd
+    elif onchain.fees_30d_usd and onchain.fees_30d_usd >= 250_000:
+        # Revenue-backed protocols trade around 8x-15x annualized fees
+        expected_fdv = max(100_000_000.0, min(5_000_000_000.0, onchain.fees_30d_usd * 12.0 * 10.0))
     elif onchain.total_funding_usd and onchain.total_funding_usd > 0:
-        expected_fdv = max(80_000_000.0, onchain.total_funding_usd * 8.0)
+        expected_fdv = max(80_000_000.0, onchain.total_funding_usd * (10.0 if tier1 else 7.0))
     elif onchain.tvl_usd and onchain.tvl_usd > 0:
-        expected_fdv = max(50_000_000.0, min(2_000_000_000.0, onchain.tvl_usd * 1.5))
+        expected_fdv = max(50_000_000.0, min(2_000_000_000.0, onchain.tvl_usd * 1.4))
     else:
-        expected_fdv = 100_000_000.0
+        expected_fdv = 90_000_000.0
 
-    # Assume Season 1 initial drop distributes ~25% of the community bucket
-    initial_drop_pct = (community_pct * 0.25) / 100.0
+    # Historical median Season 1 airdrop is ~6% of FDV (or 25% of official community bucket)
+    initial_drop_pct = (
+        min(0.15, (community_pct * 0.25) / 100.0)
+        if community_pct
+        else (0.07 if tier1 else 0.055)
+    )
     airdrop_pool_usd = expected_fdv * initial_drop_pct
 
-    # Estimate eligible wallets based on TVL & Discord size
-    if tvl >= 500_000_000:
-        est_wallets = 180_000
-    elif tvl >= 100_000_000:
-        est_wallets = 65_000
-    elif tvl >= 10_000_000:
-        est_wallets = 22_000
-    elif d_members and d_members > 50_000:
-        est_wallets = 80_000
+    # Calibrated eligible wallet count based on TVL, Discord & Galxe reach
+    galxe_followers = int((galxe_space or {}).get("followers") or 0)
+    if tvl >= 1_000_000_000 or galxe_followers >= 400_000:
+        est_wallets = 220_000
+    elif tvl >= 250_000_000 or galxe_followers >= 150_000:
+        est_wallets = 95_000
+    elif tvl >= 30_000_000:
+        est_wallets = 32_000
+    elif tvl >= 5_000_000:
+        est_wallets = 14_000
     else:
-        est_wallets = 15_000
+        est_wallets = 10_000
 
-    base_payout = round(airdrop_pool_usd / est_wallets, 0)
-    # Discount payout if token is already live
+    # Boost/discount by real fee efficiency & insider dilution
+    efficiency_mult = 1.0
+    if annualized_fee_yield_pct and annualized_fee_yield_pct >= 5.0:
+        efficiency_mult += 0.25
+    if insider_pct is not None and insider_pct >= 42.0:
+        efficiency_mult -= 0.20
+
+    base_payout = round((airdrop_pool_usd / est_wallets) * efficiency_mult, 0)
     if not is_tokenless:
-        base_payout = round(base_payout * 0.35, 0)
+        base_payout = round(base_payout * 0.30, 0)
 
     airdrop_estimate = {
         "expected_fdv_usd": round(expected_fdv, 2),
         "estimated_wallets": est_wallets,
+        "initial_drop_pct": round(initial_drop_pct * 100, 1),
+        "annualized_fee_yield_pct": annualized_fee_yield_pct,
         "conservative_usd": max(15, round(base_payout * 0.4)),
         "base_usd": max(40, round(base_payout)),
         "optimistic_usd": max(100, round(base_payout * 2.2)),
         "unlock_risk": unlock_risk,
         "insider_allocation_pct": insider_pct,
         "tge_strategy": tge_strategy,
+        "calibration_note": "Calibrado por benchmarks históricos (ARB, OP, ETHFI, JTO, EIGEN), receita 30d e diluição.",
     }
 
     platforms_list = airdrop_platforms or []

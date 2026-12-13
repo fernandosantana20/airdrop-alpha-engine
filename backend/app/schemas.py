@@ -220,6 +220,19 @@ class RoadmapSnapshotResponse(BaseModel):
     detected_at: datetime
 
 
+class ScoreHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_id: int
+    score: int
+    verdict: str
+    analysis_mode: str
+    tvl_usd: Optional[float] = None
+    fees_30d_usd: Optional[float] = None
+    recorded_at: datetime
+
+
 class EcosystemLink(BaseModel):
     label: str
     type: str
@@ -346,6 +359,7 @@ class ProjectDetailResponse(BaseModel):
     updated_at: datetime
     tasks: List[TaskResponse] = Field(default_factory=list)
     roadmap_snapshots: List[RoadmapSnapshotResponse] = Field(default_factory=list)
+    score_history: List[ScoreHistoryResponse] = Field(default_factory=list)
 
 
 class DashboardStatsResponse(BaseModel):
@@ -379,5 +393,6 @@ class HealthResponse(BaseModel):
     gemini_configured: bool
     gemini_model: str
     telegram_configured: bool
+    auth_required: bool = False
     monitor_interval_minutes: int
     scheduler_running: bool
