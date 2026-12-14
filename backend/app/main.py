@@ -56,6 +56,7 @@ from app.schemas import (
     ProjectListItem,
     TaskResponse,
     TaskToggleRequest,
+    UpdateProfileRequest,
     UpdateReferralRequest,
     UpdateTelegramRequest,
     UpdateTrackerRequest,
@@ -161,6 +162,7 @@ def _build_admin_user_summary(db: Session, u: User) -> AdminUserSummaryResponse:
         is_active=bool(u.is_active),
         telegram_chat_id=u.telegram_chat_id,
         telegram_connected=bool(resolved_tg),
+        avatar_url=u.avatar_url,
         notes=u.notes or "",
         projects_count=len(u_projects),
         approved_count=sum(1 for p in u_projects if p.verdict == "APPROVED"),
@@ -368,6 +370,49 @@ def dismiss_password_prompt(
     current_user.must_change_password = False
     db.commit()
     db.refresh(current_user)
+    return UserProfileResponse.model_validate(current_user)
+
+
+@app.patch("/api/auth/profile", response_model=UserProfileResponse)
+def update_user_profile(
+    payload: UpdateProfileRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    if payload.display_name is not None:
+        cleaned_name = payload.display_name.strip()
+        if len(cleaned_name) < 2:
+            raise HTTPException(
+                status_code=400, detail="Nome precisa ter pelo menos 2 caracteres."
+            )
+        current_user.display_name = cleaned_name
+
+    if payload.avatar_url is not None:
+        raw_avatar = payload.avatar_url.strip()
+        if not raw_avatar:
+            current_user.avatar_url = None
+        else:
+            allowed_prefixes = (
+                "data:image/jpeg;base64,",
+                "data:image/png;base64,",
+                "data:image/webp;base64,",
+            )
+            if not raw_avatar.startswith(allowed_prefixes):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Formato de imagem inválido. Use JPG, PNG ou WebP.",
+                )
+            if len(raw_avatar) > 350_000:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Imagem muito grande após compressão. Tente novamente.",
+                )
+            current_user.avatar_url = raw_avatar
+
+    db.commit()
+    db.refresh(current_user)
+    log_user_activity(db, current_user, "UPDATE_PROFILE", current_user.username, {}, request)
     return UserProfileResponse.model_validate(current_user)
 
 

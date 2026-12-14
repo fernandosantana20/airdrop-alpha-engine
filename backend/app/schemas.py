@@ -475,6 +475,11 @@ class UpdateTelegramRequest(BaseModel):
     telegram_chat_id: Optional[str] = Field(default=None, max_length=64)
 
 
+class UpdateProfileRequest(BaseModel):
+    display_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    avatar_url: Optional[str] = Field(default=None, max_length=400_000)
+
+
 class UserProfileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -485,6 +490,7 @@ class UserProfileResponse(BaseModel):
     is_active: bool
     must_change_password: bool = False
     telegram_chat_id: Optional[str] = None
+    avatar_url: Optional[str] = None
     created_at: datetime
     last_login_at: Optional[datetime] = None
 
@@ -518,6 +524,7 @@ class AdminUserSummaryResponse(BaseModel):
     is_active: bool
     telegram_chat_id: Optional[str] = None
     telegram_connected: bool = False
+    avatar_url: Optional[str] = None
     notes: str = ""
     projects_count: int = 0
     approved_count: int = 0

@@ -39,6 +39,7 @@ import { DevSpaceModal } from "@/components/DevSpaceModal";
 import { DiscoverRadar } from "@/components/DiscoverRadar";
 import { FomoRadar } from "@/components/FomoRadar";
 import { NansenRadar } from "@/components/NansenRadar";
+import { ProfileModal } from "@/components/ProfileModal";
 import { ProjectCard } from "@/components/ProjectCard";
 import { ProjectDetailPanel } from "@/components/ProjectDetailPanel";
 import { TelegramSettingsModal } from "@/components/TelegramSettingsModal";
@@ -78,6 +79,7 @@ export default function DashboardPage() {
   const [isRunningMonitor, setIsRunningMonitor] = useState(false);
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [showTelegramModal, setShowTelegramModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [firstLoginPromptDismissed, setFirstLoginPromptDismissed] = useState(false);
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
@@ -468,6 +470,30 @@ export default function DashboardPage() {
             <ThemeToggle />
 
             <button
+              onClick={() => setShowProfileModal(true)}
+              title={`Meu Perfil (${currentUser.display_name})`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-1.5 pr-2 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+            >
+              {currentUser.avatar_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={currentUser.avatar_url}
+                  alt={currentUser.display_name}
+                  className="h-5 w-5 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-elevated text-[10px] font-bold text-fg shrink-0">
+                  {(currentUser.display_name || currentUser.username)
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
+              )}
+              <span className="hidden md:inline max-w-[90px] truncate">
+                {currentUser.display_name.split(" ")[0]}
+              </span>
+            </button>
+
+            <button
               onClick={handleLogout}
               title={`Sair (@${currentUser.username})`}
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-canvas/80 px-2 text-xs text-fg-muted transition hover:border-rose-500/40 hover:text-rose-600 dark:hover:text-rose-400"
@@ -742,6 +768,17 @@ export default function DashboardPage() {
         <DevSpaceModal
           onClose={() => setShowDevSpace(false)}
           onInspectProject={handleSelectProject}
+        />
+      )}
+
+      {/* Profile & Photo Mini-Editor Modal */}
+      {showProfileModal && (
+        <ProfileModal
+          user={currentUser}
+          onClose={() => setShowProfileModal(false)}
+          onUserUpdated={(updated) => setCurrentUser(updated)}
+          onOpenPassword={() => setShowPasswordModal(true)}
+          onOpenTelegram={() => setShowTelegramModal(true)}
         />
       )}
 

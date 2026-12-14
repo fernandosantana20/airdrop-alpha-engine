@@ -59,6 +59,10 @@ const ACTION_LABELS: Record<string, { label: string; color: string }> = {
     label: "Trocou Senha",
     color: "bg-elevated text-fg-secondary",
   },
+  UPDATE_PROFILE: {
+    label: "Atualizou Perfil",
+    color: "bg-elevated text-fg-secondary",
+  },
   DISCOVER_SEARCH: {
     label: "Busca Descobrir Alpha",
     color: "bg-sky-500/15 text-sky-700 dark:text-sky-400",
@@ -421,18 +425,32 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate text-sm font-semibold text-fg">
-                                {u.display_name}
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {u.avatar_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={u.avatar_url}
+                                alt={u.display_name}
+                                className="h-8 w-8 rounded-full border border-border object-cover shrink-0"
+                              />
+                            ) : (
+                              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-canvas text-[11px] font-bold text-fg-secondary shrink-0">
+                                {(u.display_name || u.username).slice(0, 2).toUpperCase()}
                               </span>
-                              <span className="rounded bg-elevated px-1.5 py-0.5 text-[10px] text-fg-secondary">
-                                {u.role === "developer" ? "Dev" : "Convidado"}
-                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-sm font-semibold text-fg">
+                                  {u.display_name}
+                                </span>
+                                <span className="rounded bg-elevated px-1.5 py-0.5 text-[10px] text-fg-secondary">
+                                  {u.role === "developer" ? "Dev" : "Convidado"}
+                                </span>
+                              </div>
+                              <p className="font-mono-code text-[11px] text-fg-muted">
+                                @{u.username} · {formatRelativeDate(u.last_login_at)}
+                              </p>
                             </div>
-                            <p className="font-mono-code text-[11px] text-fg-muted">
-                              @{u.username} · {formatRelativeDate(u.last_login_at)}
-                            </p>
                           </div>
                           {u.telegram_connected && (
                             <span

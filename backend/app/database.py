@@ -64,6 +64,7 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     must_change_password = Column(Boolean, default=False, nullable=False)
     telegram_chat_id = Column(String(64), nullable=True)
+    avatar_url = Column(Text, nullable=True)
     notes = Column(Text, default="", nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
@@ -266,6 +267,10 @@ def init_db() -> None:
             if "must_change_password" not in existing_user_cols:
                 conn.execute(
                     text("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN DEFAULT FALSE")
+                )
+            if "avatar_url" not in existing_user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN avatar_url TEXT")
                 )
     if "projects" in table_names:
         existing_cols = {c["name"] for c in inspector.get_columns("projects")}

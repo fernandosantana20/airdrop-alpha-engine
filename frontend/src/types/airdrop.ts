@@ -373,6 +373,7 @@ export interface UserProfile {
   is_active: boolean;
   must_change_password?: boolean;
   telegram_chat_id?: string | null;
+  avatar_url?: string | null;
   created_at: string;
   last_login_at: string | null;
 }
@@ -444,6 +445,7 @@ export interface AdminUserSummary {
   is_active: boolean;
   telegram_chat_id?: string | null;
   telegram_connected?: boolean;
+  avatar_url?: string | null;
   notes: string;
   projects_count: number;
   approved_count?: number;

@@ -337,6 +337,12 @@ export const api = {
       body: JSON.stringify({ address }),
     }),
 
+  updateProfile: (payload: { display_name?: string; avatar_url?: string }) =>
+    request<UserProfile>("/api/auth/profile", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   updateTelegram: (telegram_chat_id: string | null) =>
     request<UserProfile>("/api/auth/telegram", {
       method: "PATCH",
