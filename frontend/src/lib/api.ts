@@ -4,6 +4,8 @@ import type {
   AdminProjectItem,
   AdminUserSummary,
   AirdropTask,
+  ArkhamLookupResult,
+  ArkhamRadarResponse,
   AuthStatus,
   AuthTokenResponse,
   DashboardStats,
@@ -11,6 +13,7 @@ import type {
   FomoTokenItem,
   HealthStatus,
   MonitorCheckResult,
+  NansenRadarResponse,
   ProjectDetail,
   ProjectListItem,
   UserProfile,
@@ -293,9 +296,45 @@ export const api = {
     current_password: string;
     new_password: string;
   }) =>
-    request<{ updated: boolean }>("/api/auth/change-password", {
+    request<UserProfile>("/api/auth/change-password", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  dismissPasswordPrompt: () =>
+    request<UserProfile>("/api/auth/dismiss-password-prompt", {
+      method: "POST",
+    }),
+
+  nansenRadar: (params?: {
+    chain?: string;
+    search?: string;
+    sort?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.chain && params.chain !== "all") qs.set("chain", params.chain);
+    if (params?.search?.trim()) qs.set("search", params.search.trim());
+    if (params?.sort) qs.set("sort", params.sort);
+    if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<NansenRadarResponse>(`/api/radar/nansen${suffix}`);
+  },
+
+  arkhamRadar: (params?: { category?: string; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.category && params.category !== "all") {
+      qs.set("category", params.category);
+    }
+    if (params?.search?.trim()) qs.set("search", params.search.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<ArkhamRadarResponse>(`/api/radar/arkham${suffix}`);
+  },
+
+  arkhamLookup: (address: string) =>
+    request<ArkhamLookupResult>("/api/radar/arkham/lookup", {
+      method: "POST",
+      body: JSON.stringify({ address }),
     }),
 
   updateTelegram: (telegram_chat_id: string | null) =>

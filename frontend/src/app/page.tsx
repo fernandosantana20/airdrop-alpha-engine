@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpDown,
+  Brain,
+  Eye,
   Flame,
   KeyRound,
   Loader2,
@@ -30,10 +32,13 @@ import {
   setStoredAuthToken,
 } from "@/lib/api";
 import { AnalyzeForm } from "@/components/AnalyzeForm";
+import { ArkhamRadar } from "@/components/ArkhamRadar";
 import { AuthScreen } from "@/components/AuthScreen";
+import { ChangePasswordModal } from "@/components/ChangePasswordModal";
 import { DevSpaceModal } from "@/components/DevSpaceModal";
 import { DiscoverRadar } from "@/components/DiscoverRadar";
 import { FomoRadar } from "@/components/FomoRadar";
+import { NansenRadar } from "@/components/NansenRadar";
 import { ProjectCard } from "@/components/ProjectCard";
 import { ProjectDetailPanel } from "@/components/ProjectDetailPanel";
 import { TelegramSettingsModal } from "@/components/TelegramSettingsModal";
@@ -60,7 +65,9 @@ export default function DashboardPage() {
   const [projects, setProjects] = useState<ProjectListItem[]>([]);
   const [selectedProject, setSelectedProject] = useState<ProjectDetail | null>(null);
 
-  const [activeView, setActiveView] = useState<"portfolio" | "discover" | "fomo">("portfolio");
+  const [activeView, setActiveView] = useState<
+    "portfolio" | "discover" | "fomo" | "nansen" | "arkham"
+  >("portfolio");
   const [verdictFilter, setVerdictFilter] = useState<string>("ALL");
   const [sortBy, setSortBy] = useState<
     "priority" | "date_desc" | "date_asc" | "name_asc" | "name_desc" | "tvl_desc"
@@ -71,6 +78,8 @@ export default function DashboardPage() {
   const [isRunningMonitor, setIsRunningMonitor] = useState(false);
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [showTelegramModal, setShowTelegramModal] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [firstLoginPromptDismissed, setFirstLoginPromptDismissed] = useState(false);
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [banner, setBanner] = useState<{
@@ -447,6 +456,15 @@ export default function DashboardPage() {
               <span className="hidden sm:inline">Roadmaps</span>
             </button>
 
+            <button
+              onClick={() => setShowPasswordModal(true)}
+              title="Atualizar minha senha"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+            >
+              <KeyRound className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden lg:inline">Senha</span>
+            </button>
+
             <ThemeToggle />
 
             <button
@@ -464,10 +482,10 @@ export default function DashboardPage() {
       <main className="mx-auto w-full max-w-[1800px] px-2.5 pt-4 sm:px-5 sm:pt-6 lg:px-8 xl:px-10">
         {/* Top View Switch + Inline KPI Strip */}
         <section className="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="inline-flex self-start rounded-xl border border-border bg-surface p-1">
+          <div className="no-scrollbar inline-flex max-w-full self-start overflow-x-auto rounded-xl border border-border bg-surface p-1">
             <button
               onClick={() => setActiveView("portfolio")}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
+              className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
                 activeView === "portfolio"
                   ? "bg-btn text-btn-fg"
                   : "text-fg-muted hover:text-fg"
@@ -477,7 +495,7 @@ export default function DashboardPage() {
             </button>
             <button
               onClick={() => setActiveView("discover")}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
+              className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
                 activeView === "discover"
                   ? "bg-btn text-btn-fg"
                   : "text-fg-muted hover:text-fg"
@@ -487,14 +505,36 @@ export default function DashboardPage() {
             </button>
             <button
               onClick={() => setActiveView("fomo")}
-              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
                 activeView === "fomo"
                   ? "bg-btn text-btn-fg"
                   : "text-fg-muted hover:text-fg"
               }`}
             >
               <Flame className="h-3 w-3 text-orange-500" />
-              Radar FOMO
+              FOMO
+            </button>
+            <button
+              onClick={() => setActiveView("nansen")}
+              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
+                activeView === "nansen"
+                  ? "bg-btn text-btn-fg"
+                  : "text-fg-muted hover:text-fg"
+              }`}
+            >
+              <Brain className="h-3 w-3 text-emerald-500" />
+              Nansen
+            </button>
+            <button
+              onClick={() => setActiveView("arkham")}
+              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
+                activeView === "arkham"
+                  ? "bg-btn text-btn-fg"
+                  : "text-fg-muted hover:text-fg"
+              }`}
+            >
+              <Eye className="h-3 w-3 text-violet-500" />
+              Arkham
             </button>
           </div>
 
@@ -585,6 +625,19 @@ export default function DashboardPage() {
                 setActiveView("portfolio");
               }}
             />
+          </div>
+        ) : activeView === "nansen" ? (
+          <div className="mt-4">
+            <NansenRadar
+              onAnalyzeUrl={async (url) => {
+                await handleAnalyze({ url, force_refresh: true });
+                setActiveView("portfolio");
+              }}
+            />
+          </div>
+        ) : activeView === "arkham" ? (
+          <div className="mt-4">
+            <ArkhamRadar />
           </div>
         ) : (
           <>
@@ -689,6 +742,22 @@ export default function DashboardPage() {
         <DevSpaceModal
           onClose={() => setShowDevSpace(false)}
           onInspectProject={handleSelectProject}
+        />
+      )}
+
+      {/* Change Password Modal (manual or optional first-login prompt) */}
+      {(showPasswordModal ||
+        (Boolean(currentUser.must_change_password) && !firstLoginPromptDismissed)) && (
+        <ChangePasswordModal
+          user={currentUser}
+          isFirstLoginPrompt={
+            !showPasswordModal && Boolean(currentUser.must_change_password)
+          }
+          onClose={() => {
+            setShowPasswordModal(false);
+            setFirstLoginPromptDismissed(true);
+          }}
+          onUserUpdated={(updated) => setCurrentUser(updated)}
         />
       )}
 

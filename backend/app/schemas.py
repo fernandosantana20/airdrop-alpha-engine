@@ -483,6 +483,7 @@ class UserProfileResponse(BaseModel):
     display_name: str
     role: str
     is_active: bool
+    must_change_password: bool = False
     telegram_chat_id: Optional[str] = None
     created_at: datetime
     last_login_at: Optional[datetime] = None

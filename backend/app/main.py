@@ -70,6 +70,11 @@ from app.services.monitor import RoadmapMonitor
 from app.services.notifier import TelegramNotifier
 from app.services.onchain_data import DefiLlamaClient
 from app.services.scraper import Web3Scraper, extract_domain, infer_name_from_domain, normalize_url
+from app.services.smart_money_radar import (
+    get_arkham_whales,
+    get_nansen_smart_money,
+    lookup_arkham_address,
+)
 from app.services.wallet_checker import check_wallet_anti_sybil
 
 logging.basicConfig(
@@ -336,18 +341,34 @@ def get_me(current_user: User = Depends(get_current_user)) -> UserProfileRespons
 
 @app.post(
     "/api/auth/change-password",
+    response_model=UserProfileResponse,
     dependencies=[Depends(enforce_rate_limit("auth_pw", max_per_minute=6))],
 )
 def change_password(
     payload: ChangePasswordRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+) -> UserProfileResponse:
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="Senha atual incorreta.")
     current_user.password_hash = hash_password(payload.new_password)
+    current_user.must_change_password = False
     db.commit()
-    return {"updated": True}
+    db.refresh(current_user)
+    log_user_activity(db, current_user, "CHANGE_PASSWORD", current_user.username, {}, request)
+    return UserProfileResponse.model_validate(current_user)
+
+
+@app.post("/api/auth/dismiss-password-prompt", response_model=UserProfileResponse)
+def dismiss_password_prompt(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    current_user.must_change_password = False
+    db.commit()
+    db.refresh(current_user)
+    return UserProfileResponse.model_validate(current_user)
 
 
 @app.patch("/api/auth/telegram", response_model=UserProfileResponse)
@@ -448,6 +469,7 @@ def admin_create_user(
         password_hash=hash_password(payload.password),
         role=payload.role,
         is_active=True,
+        must_change_password=(payload.role != "developer"),
         notes=payload.notes.strip(),
     )
     db.add(new_user)
@@ -487,6 +509,8 @@ def admin_update_user(
         user.display_name = payload.display_name.strip()
     if payload.password is not None and payload.password.strip():
         user.password_hash = hash_password(payload.password)
+        if user.role != "developer":
+            user.must_change_password = True
     if payload.is_active is not None:
         user.is_active = payload.is_active
     if payload.notes is not None:
@@ -716,6 +740,78 @@ async def fomo_radar(
         limit=limit,
     )
     return [FomoTokenItem(**item) for item in items]
+
+
+@app.get("/api/radar/nansen")
+async def nansen_smart_money_radar(
+    request: Request,
+    chain: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    sort: str = Query(default="smart_score"),
+    limit: int = Query(default=24, ge=1, le=50),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if search and search.strip():
+        log_user_activity(
+            db,
+            current_user,
+            "NANSEN_SEARCH",
+            search.strip(),
+            {"chain": chain or "all", "sort": sort},
+            request,
+        )
+    return await get_nansen_smart_money(
+        chain=chain,
+        search=search,
+        sort=sort,
+        limit=limit,
+    )
+
+
+@app.get("/api/radar/arkham")
+async def arkham_whales_radar(
+    request: Request,
+    category: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if search and search.strip():
+        log_user_activity(
+            db,
+            current_user,
+            "ARKHAM_SEARCH",
+            search.strip(),
+            {"category": category or "all"},
+            request,
+        )
+    return await get_arkham_whales(category=category, search=search)
+
+
+@app.post(
+    "/api/radar/arkham/lookup",
+    dependencies=[Depends(enforce_rate_limit("wallet", max_per_minute=15))],
+)
+async def arkham_address_lookup(
+    payload: WalletCheckRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        result = await lookup_arkham_address(payload.address)
+        log_user_activity(
+            db,
+            current_user,
+            "ARKHAM_LOOKUP",
+            payload.address.strip(),
+            {"whale_tier": result.get("whale_tier"), "wallet_type": result.get("wallet_type")},
+            request,
+        )
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.get("/api/projects", response_model=List[ProjectListItem])

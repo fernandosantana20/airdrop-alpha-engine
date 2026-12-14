@@ -43,6 +43,22 @@ const ACTION_LABELS: Record<string, { label: string; color: string }> = {
     label: "Busca Radar FOMO",
     color: "bg-orange-500/15 text-orange-700 dark:text-orange-400",
   },
+  NANSEN_SEARCH: {
+    label: "Busca Nansen",
+    color: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+  },
+  ARKHAM_SEARCH: {
+    label: "Busca Arkham",
+    color: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
+  },
+  ARKHAM_LOOKUP: {
+    label: "Rastreio Arkham",
+    color: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
+  },
+  CHANGE_PASSWORD: {
+    label: "Trocou Senha",
+    color: "bg-elevated text-fg-secondary",
+  },
   DISCOVER_SEARCH: {
     label: "Busca Descobrir Alpha",
     color: "bg-sky-500/15 text-sky-700 dark:text-sky-400",

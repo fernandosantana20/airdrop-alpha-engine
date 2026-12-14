@@ -371,9 +371,63 @@ export interface UserProfile {
   display_name: string;
   role: "developer" | "user" | string;
   is_active: boolean;
+  must_change_password?: boolean;
   telegram_chat_id?: string | null;
   created_at: string;
   last_login_at: string | null;
+}
+
+export interface NansenTokenItem extends FomoTokenItem {
+  smart_money_score: number;
+  avg_tx_usd: number;
+  net_buy_flow_usd: number;
+  smart_signal: string;
+  nansen_url: string;
+  arkham_url: string;
+}
+
+export interface ChainFlowItem {
+  name: string;
+  token_symbol: string;
+  tvl_usd: number;
+}
+
+export interface NansenRadarResponse {
+  tokens: NansenTokenItem[];
+  chain_flows: ChainFlowItem[];
+  updated_at: string;
+}
+
+export interface ArkhamEntityItem {
+  id: string;
+  name: string;
+  category: string;
+  chain: string;
+  symbol: string;
+  address: string;
+  arkham_entity: string;
+  tags: string[];
+  focus: string;
+  native_balance: number | null;
+  balance_usd: number | null;
+  tx_count: number | null;
+  arkham_entity_url: string;
+  arkham_address_url: string;
+  nansen_url: string;
+  debank_url: string;
+}
+
+export interface ArkhamRadarResponse {
+  entities: ArkhamEntityItem[];
+  updated_at: string;
+}
+
+export interface ArkhamLookupResult extends WalletCheckResult {
+  entity_label: string;
+  whale_tier: string;
+  arkham_url: string;
+  nansen_url: string;
+  explorer_url: string;
 }
 
 export interface AuthTokenResponse {
