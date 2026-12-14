@@ -35,6 +35,7 @@ from app.security import enforce_rate_limit, require_api_key
 from app.schemas import (
     AdminActivityLogResponse,
     AdminCreateUserRequest,
+    AdminOverviewResponse,
     AdminProjectItemResponse,
     AdminUpdateUserRequest,
     AdminUserSummaryResponse,
@@ -56,6 +57,7 @@ from app.schemas import (
     TaskResponse,
     TaskToggleRequest,
     UpdateReferralRequest,
+    UpdateTelegramRequest,
     UpdateTrackerRequest,
     UserProfileResponse,
     WalletCheckRequest,
@@ -123,6 +125,45 @@ def _serialize_project_list_item(p: Project) -> ProjectListItem:
         time_spent_hours=float(p.time_spent_hours or 0.0),
         points_accumulated=p.points_accumulated or "",
         reward_received_usd=float(p.reward_received_usd or 0.0),
+    )
+
+
+def _resolve_user_chat_id(user: User) -> Optional[str]:
+    own = (user.telegram_chat_id or "").strip()
+    if own:
+        return own
+    if user.role == "developer":
+        return (settings.telegram_chat_id or "").strip() or None
+    return None
+
+
+def _build_admin_user_summary(db: Session, u: User) -> AdminUserSummaryResponse:
+    u_projects = db.query(Project).filter(Project.owner_id == u.id).all()
+    act_count = (
+        db.query(UserActivityLog).filter(UserActivityLog.user_id == u.id).count()
+    )
+    avg_score = (
+        round(sum(p.fundamental_score for p in u_projects) / len(u_projects), 1)
+        if u_projects
+        else 0.0
+    )
+    resolved_tg = _resolve_user_chat_id(u)
+    return AdminUserSummaryResponse(
+        id=u.id,
+        username=u.username,
+        display_name=u.display_name,
+        role=u.role,
+        is_active=bool(u.is_active),
+        telegram_chat_id=u.telegram_chat_id,
+        telegram_connected=bool(resolved_tg),
+        notes=u.notes or "",
+        projects_count=len(u_projects),
+        approved_count=sum(1 for p in u_projects if p.verdict == "APPROVED"),
+        participating_count=sum(1 for p in u_projects if bool(p.is_participating)),
+        avg_score=avg_score,
+        activity_count=act_count,
+        created_at=u.created_at,
+        last_login_at=u.last_login_at,
     )
 
 
@@ -309,9 +350,69 @@ def change_password(
     return {"updated": True}
 
 
+@app.patch("/api/auth/telegram", response_model=UserProfileResponse)
+def update_user_telegram(
+    payload: UpdateTelegramRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    cleaned = (payload.telegram_chat_id or "").strip()
+    if cleaned and not re.match(r"^-?\d{5,20}$", cleaned):
+        raise HTTPException(
+            status_code=400,
+            detail="Chat ID inválido. Use apenas números (ex: 49967820).",
+        )
+    current_user.telegram_chat_id = cleaned or None
+    db.commit()
+    db.refresh(current_user)
+    log_user_activity(
+        db,
+        current_user,
+        "UPDATE_TELEGRAM",
+        cleaned or "removido",
+        {},
+        request,
+    )
+    return UserProfileResponse.model_validate(current_user)
+
+
 # ---------------------------------------------------------------------------
 # Exclusive Developer Space Routes (role == "developer" only)
 # ---------------------------------------------------------------------------
+
+
+@app.get("/api/admin/overview", response_model=AdminOverviewResponse)
+def admin_overview(
+    dev: User = Depends(require_developer),
+    db: Session = Depends(get_db),
+) -> AdminOverviewResponse:
+    users = db.query(User).order_by(User.created_at.asc()).all()
+    summaries = [_build_admin_user_summary(db, u) for u in users]
+    all_projects = db.query(Project).all()
+    total_activities = db.query(UserActivityLog).count()
+    searches_count = (
+        db.query(UserActivityLog)
+        .filter(
+            UserActivityLog.action.in_(
+                ["FOMO_SEARCH", "DISCOVER_SEARCH", "WALLET_CHECK", "ANALYZE_PROJECT"]
+            )
+        )
+        .count()
+    )
+    return AdminOverviewResponse(
+        total_users=len(users),
+        active_users=sum(1 for u in users if u.is_active),
+        telegram_connected_users=sum(1 for s in summaries if s.telegram_connected),
+        total_projects=len(all_projects),
+        approved_projects=sum(1 for p in all_projects if p.verdict == "APPROVED"),
+        watchlist_projects=sum(1 for p in all_projects if p.verdict == "WATCHLIST"),
+        rejected_projects=sum(1 for p in all_projects if p.verdict == "REJECTED"),
+        participating_projects=sum(1 for p in all_projects if bool(p.is_participating)),
+        total_activities=total_activities,
+        searches_count=searches_count,
+        users=summaries,
+    )
 
 
 @app.get("/api/admin/users", response_model=List[AdminUserSummaryResponse])
@@ -320,28 +421,7 @@ def admin_list_users(
     db: Session = Depends(get_db),
 ) -> List[AdminUserSummaryResponse]:
     users = db.query(User).order_by(User.created_at.asc()).all()
-    result: List[AdminUserSummaryResponse] = []
-    for u in users:
-        u_projects = db.query(Project).filter(Project.owner_id == u.id).all()
-        act_count = (
-            db.query(UserActivityLog).filter(UserActivityLog.user_id == u.id).count()
-        )
-        result.append(
-            AdminUserSummaryResponse(
-                id=u.id,
-                username=u.username,
-                display_name=u.display_name,
-                role=u.role,
-                is_active=bool(u.is_active),
-                notes=u.notes or "",
-                projects_count=len(u_projects),
-                participating_count=sum(1 for p in u_projects if bool(p.is_participating)),
-                activity_count=act_count,
-                created_at=u.created_at,
-                last_login_at=u.last_login_at,
-            )
-        )
-    return result
+    return [_build_admin_user_summary(db, u) for u in users]
 
 
 @app.post("/api/admin/users", response_model=AdminUserSummaryResponse)
@@ -491,14 +571,14 @@ def admin_list_activity(
 @app.get("/api/admin/projects", response_model=List[AdminProjectItemResponse])
 def admin_list_all_projects(
     user_id: Optional[int] = Query(default=None),
+    scope: str = Query(default="all", description="all or guests"),
     dev: User = Depends(require_developer),
     db: Session = Depends(get_db),
 ) -> List[AdminProjectItemResponse]:
     q = db.query(Project).order_by(Project.created_at.desc())
     if user_id is not None:
         q = q.filter(Project.owner_id == user_id)
-    else:
-        # By default show projects from other users first, or all if user_id is None
+    elif scope == "guests":
         q = q.filter(Project.owner_id != dev.id)
     projects = q.all()
     users_map = {u.id: u for u in db.query(User).all()}
@@ -892,32 +972,36 @@ async def analyze_project(
         request,
     )
 
-    # Notify Telegram on score upgrades/drops or newly approved projects
-    if previous_score is not None and previous_verdict is not None:
-        crossed_approved = previous_score < 70 and project.fundamental_score >= 70
-        big_delta = abs(project.fundamental_score - previous_score) >= 10
-        if crossed_approved or big_delta:
-            await notifier.send_score_change_alert(
+    # Notify Telegram on score upgrades/drops or newly approved projects (per-user chat_id)
+    user_chat_id = _resolve_user_chat_id(current_user)
+    if user_chat_id:
+        if previous_score is not None and previous_verdict is not None:
+            crossed_approved = previous_score < 70 and project.fundamental_score >= 70
+            big_delta = abs(project.fundamental_score - previous_score) >= 10
+            if crossed_approved or big_delta:
+                await notifier.send_score_change_alert(
+                    project_name=project.name,
+                    url=project.url,
+                    old_score=previous_score,
+                    new_score=project.fundamental_score,
+                    old_verdict=previous_verdict,
+                    new_verdict=project.verdict,
+                    chat_id=user_chat_id,
+                )
+        elif project.fundamental_score >= 70:
+            await notifier.send_project_approved_alert(
                 project_name=project.name,
                 url=project.url,
-                old_score=previous_score,
-                new_score=project.fundamental_score,
-                old_verdict=previous_verdict,
-                new_verdict=project.verdict,
+                score=project.fundamental_score,
+                category=project.category,
+                tvl_usd=project.tvl_usd,
+                funding_usd=project.funding_usd,
+                executive_summary=project.executive_summary,
+                top_tasks=[t.title for t in project.tasks],
+                chains=project.chains,
+                links=project.ecosystem_links,
+                chat_id=user_chat_id,
             )
-    elif project.fundamental_score >= 70:
-        await notifier.send_project_approved_alert(
-            project_name=project.name,
-            url=project.url,
-            score=project.fundamental_score,
-            category=project.category,
-            tvl_usd=project.tvl_usd,
-            funding_usd=project.funding_usd,
-            executive_summary=project.executive_summary,
-            top_tasks=[t.title for t in project.tasks],
-            chains=project.chains,
-            links=project.ecosystem_links,
-        )
 
     return ProjectDetailResponse.model_validate(project)
 
@@ -1089,10 +1173,18 @@ def toggle_task(
     dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("notify", max_per_minute=6))],
 )
 async def test_telegram_notification(
-    dev: User = Depends(require_developer),
+    current_user: User = Depends(get_current_user),
 ) -> dict:
+    chat_id = _resolve_user_chat_id(current_user)
+    if not chat_id:
+        return {
+            "sent": False,
+            "reason": "Configure seu Telegram Chat ID primeiro para receber alertas.",
+        }
     notifier = TelegramNotifier()
-    return await notifier.send_test_alert()
+    return await notifier.send_test_alert(
+        chat_id=chat_id, display_name=current_user.display_name
+    )
 
 
 @app.post(

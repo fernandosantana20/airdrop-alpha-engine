@@ -1,15 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  BarChart3,
   Check,
+  CheckCircle2,
   Copy,
   Eye,
-  FolderSearch,
   KeyRound,
   Loader2,
   RefreshCw,
+  Search,
+  Send,
   Shield,
   Trash2,
   UserCheck,
@@ -20,6 +23,7 @@ import {
 } from "lucide-react";
 import type {
   AdminActivityLog,
+  AdminOverview,
   AdminProjectItem,
   AdminUserSummary,
 } from "@/types/airdrop";
@@ -51,6 +55,10 @@ const ACTION_LABELS: Record<string, { label: string; color: string }> = {
     label: "Participação",
     color: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
   },
+  UPDATE_TELEGRAM: {
+    label: "Configurou Telegram",
+    color: "bg-sky-500/15 text-sky-700 dark:text-sky-400",
+  },
   LOGIN: {
     label: "Login",
     color: "bg-elevated text-fg-secondary",
@@ -58,15 +66,17 @@ const ACTION_LABELS: Record<string, { label: string; color: string }> = {
 };
 
 export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps) {
-  const [tab, setTab] = useState<"users" | "projects" | "activity">("users");
-  const [users, setUsers] = useState<AdminUserSummary[]>([]);
+  const [tab, setTab] = useState<"dashboard" | "users" | "activity">("dashboard");
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [projects, setProjects] = useState<AdminProjectItem[]>([]);
   const [logs, setLogs] = useState<AdminActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
-  const [selectedUserId, setSelectedUserId] = useState<string>("ALL");
+  const [selectedUserFilter, setSelectedUserFilter] = useState<string>("ALL");
+  const [verdictFilter, setVerdictFilter] = useState<string>("ALL");
+  const [projectSearch, setProjectSearch] = useState<string>("");
   const [actionFilter, setActionFilter] = useState<string>("ALL");
 
   // Create user form
@@ -89,17 +99,22 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
     setLoading(true);
     setError(null);
     try {
-      const uid = selectedUserId === "ALL" ? undefined : Number(selectedUserId);
-      const [uList, pList, aList] = await Promise.all([
-        api.adminListUsers(),
-        api.adminListProjects(uid),
+      const uid =
+        selectedUserFilter === "ALL" || selectedUserFilter === "GUESTS"
+          ? undefined
+          : Number(selectedUserFilter);
+      const scope = selectedUserFilter === "GUESTS" ? "guests" : "all";
+
+      const [ov, pList, aList] = await Promise.all([
+        api.adminOverview(),
+        api.adminListProjects({ userId: uid, scope }),
         api.adminListActivity({
           user_id: uid,
           action: actionFilter,
-          limit: 100,
+          limit: 120,
         }),
       ]);
-      setUsers(uList);
+      setOverview(ov);
       setProjects(pList);
       setLogs(aList);
     } catch (err) {
@@ -109,11 +124,34 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
     } finally {
       setLoading(false);
     }
-  }, [selectedUserId, actionFilter]);
+  }, [selectedUserFilter, actionFilter]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const users: AdminUserSummary[] = overview?.users || [];
+
+  const filteredProjects = useMemo(() => {
+    const q = projectSearch.trim().toLowerCase();
+    return projects.filter((p) => {
+      if (verdictFilter === "PARTICIPATING" && !p.is_participating) return false;
+      if (
+        verdictFilter !== "ALL" &&
+        verdictFilter !== "PARTICIPATING" &&
+        p.verdict !== verdictFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${p.name} ${p.category || ""} ${p.url} ${
+          p.owner_display_name || ""
+        } ${p.owner_username || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [projects, verdictFilter, projectSearch]);
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -181,11 +219,9 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
     setTimeout(() => setCopiedCreds(false), 2000);
   };
 
-  const nonDevUsers = users.filter((u) => u.role !== "developer");
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-2 sm:p-4 backdrop-blur-sm">
-      <div className="flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-canvas shadow-2xl">
+      <div className="flex max-h-[94dvh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-border bg-canvas shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2.5">
@@ -197,7 +233,7 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
                 Espaço do Desenvolvedor
               </h2>
               <p className="text-[11px] text-fg-muted">
-                Gestão de acessos, isolamento de contas e monitoramento de análises/pesquisas
+                Dashboard global de análises de todos os usuários, gestão de acessos e logs
               </p>
             </div>
           </div>
@@ -220,9 +256,20 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
           </div>
         </div>
 
-        {/* Tabs + User Filter */}
+        {/* Tabs */}
         <div className="flex flex-col gap-2 border-b border-border bg-surface/60 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="flex items-center gap-1 overflow-x-auto">
+            <button
+              onClick={() => setTab("dashboard")}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                tab === "dashboard"
+                  ? "bg-btn text-btn-fg"
+                  : "text-fg-muted hover:bg-elevated hover:text-fg"
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              Dashboard Geral ({overview?.total_projects ?? projects.length})
+            </button>
             <button
               onClick={() => setTab("users")}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
@@ -233,17 +280,6 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
             >
               <Users className="h-3.5 w-3.5" />
               Usuários ({users.length})
-            </button>
-            <button
-              onClick={() => setTab("projects")}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                tab === "projects"
-                  ? "bg-btn text-btn-fg"
-                  : "text-fg-muted hover:bg-elevated hover:text-fg"
-              }`}
-            >
-              <FolderSearch className="h-3.5 w-3.5" />
-              Projetos dos Usuários ({projects.length})
             </button>
             <button
               onClick={() => setTab("activity")}
@@ -259,13 +295,14 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
           </div>
 
           {tab !== "users" && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <select
-                value={selectedUserId}
-                onChange={(e) => setSelectedUserId(e.target.value)}
+                value={selectedUserFilter}
+                onChange={(e) => setSelectedUserFilter(e.target.value)}
                 className="h-8 rounded-lg border border-border bg-canvas px-2.5 text-xs text-fg focus:border-border-strong focus:outline-none"
               >
-                <option value="ALL">Todos os convidados</option>
+                <option value="ALL">Todos os usuários</option>
+                <option value="GUESTS">Apenas convidados</option>
                 {users.map((u) => (
                   <option key={u.id} value={String(u.id)}>
                     {u.display_name} (@{u.username}){u.role === "developer" ? " [Dev]" : ""}
@@ -285,6 +322,7 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
                   <option value="DISCOVER_SEARCH">Buscas Descobrir Alpha</option>
                   <option value="WALLET_CHECK">Checagens de Carteira</option>
                   <option value="TOGGLE_PARTICIPATING">Participação</option>
+                  <option value="UPDATE_TELEGRAM">Telegram</option>
                   <option value="LOGIN">Logins</option>
                 </select>
               )}
@@ -300,16 +338,266 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
             </div>
           )}
 
+          {/* TAB 1: GLOBAL DEVELOPER DASHBOARD */}
+          {tab === "dashboard" && (
+            <div className="space-y-5">
+              {/* Global KPI Cards */}
+              {overview && (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="rounded-xl border border-border bg-surface p-3">
+                    <div className="text-[11px] text-fg-muted">Usuários Ativos</div>
+                    <div className="mt-1 font-mono-code text-lg font-bold text-fg">
+                      {overview.active_users}/{overview.total_users}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-surface p-3">
+                    <div className="text-[11px] text-fg-muted">Total Analisados</div>
+                    <div className="mt-1 font-mono-code text-lg font-bold text-fg">
+                      {overview.total_projects}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-surface p-3">
+                    <div className="text-[11px] text-fg-muted">Aprovados (≥70)</div>
+                    <div className="mt-1 font-mono-code text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                      {overview.approved_projects}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-surface p-3">
+                    <div className="text-[11px] text-fg-muted">Participando</div>
+                    <div className="mt-1 font-mono-code text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                      {overview.participating_projects}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-surface p-3">
+                    <div className="text-[11px] text-fg-muted">Pesquisas / Ações</div>
+                    <div className="mt-1 font-mono-code text-lg font-bold text-fg">
+                      {overview.searches_count}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-surface p-3">
+                    <div className="text-[11px] text-fg-muted">Telegram Bot</div>
+                    <div className="mt-1 font-mono-code text-lg font-bold text-sky-600 dark:text-sky-400">
+                      {overview.telegram_connected_users}/{overview.total_users}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Per-User Quick Breakdown Cards */}
+              <div>
+                <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-fg-muted">
+                  Resumo por Usuário (clique para filtrar)
+                </h3>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {users.map((u) => {
+                    const isSelected = selectedUserFilter === String(u.id);
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedUserFilter(isSelected ? "ALL" : String(u.id))
+                        }
+                        className={`rounded-xl border p-3 text-left transition ${
+                          isSelected
+                            ? "border-emerald-500/60 bg-emerald-500/10"
+                            : "border-border bg-surface hover:border-border-strong"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-sm font-semibold text-fg">
+                                {u.display_name}
+                              </span>
+                              <span className="rounded bg-elevated px-1.5 py-0.5 text-[10px] text-fg-secondary">
+                                {u.role === "developer" ? "Dev" : "Convidado"}
+                              </span>
+                            </div>
+                            <p className="font-mono-code text-[11px] text-fg-muted">
+                              @{u.username} · {formatRelativeDate(u.last_login_at)}
+                            </p>
+                          </div>
+                          {u.telegram_connected && (
+                            <span
+                              title="Bot Telegram conectado"
+                              className="inline-flex items-center gap-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400 shrink-0"
+                            >
+                              <Send className="h-2.5 w-2.5" />
+                              Bot
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-border/60 pt-2 text-[11px]">
+                          <div>
+                            <div className="text-[10px] text-fg-muted">Projetos</div>
+                            <div className="font-mono-code font-semibold text-fg">
+                              {u.projects_count}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-fg-muted">Aprov.</div>
+                            <div className="font-mono-code font-semibold text-emerald-600 dark:text-emerald-400">
+                              {u.approved_count ?? 0}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-fg-muted">Partic.</div>
+                            <div className="font-mono-code font-semibold text-fg">
+                              {u.participating_count}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-fg-muted">Média</div>
+                            <div className="font-mono-code font-semibold text-fg">
+                              {u.avg_score ?? 0}
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* All Projects Analysis Feed */}
+              <div className="space-y-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+                    Análises de Projetos ({filteredProjects.length})
+                  </h3>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 sm:w-52">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+                      <input
+                        type="text"
+                        value={projectSearch}
+                        onChange={(e) => setProjectSearch(e.target.value)}
+                        placeholder="Filtrar projeto ou usuário..."
+                        className="h-8 w-full rounded-lg border border-border bg-surface pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-muted focus:border-border-strong focus:outline-none"
+                      />
+                    </div>
+                    <select
+                      value={verdictFilter}
+                      onChange={(e) => setVerdictFilter(e.target.value)}
+                      className="h-8 rounded-lg border border-border bg-surface px-2.5 text-xs text-fg focus:border-border-strong focus:outline-none"
+                    >
+                      <option value="ALL">Todos status</option>
+                      <option value="PARTICIPATING">Participando</option>
+                      <option value="APPROVED">Aprovados</option>
+                      <option value="WATCHLIST">Watchlist</option>
+                      <option value="REJECTED">Reprovados</option>
+                    </select>
+                  </div>
+                </div>
+
+                {loading ? (
+                  <div className="flex items-center justify-center gap-2 py-12 text-xs text-fg-muted">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Carregando análises...
+                  </div>
+                ) : filteredProjects.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border py-12 text-center text-xs text-fg-muted">
+                    Nenhuma análise encontrada para este filtro.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {filteredProjects.map((p) => {
+                      const scoreColor =
+                        p.fundamental_score >= 70
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : p.fundamental_score >= 50
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-rose-600 dark:text-rose-400";
+                      return (
+                        <div
+                          key={p.id}
+                          className={`flex flex-col justify-between rounded-xl border bg-surface p-3.5 ${
+                            p.is_participating
+                              ? "border-emerald-500/45"
+                              : "border-border"
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <h4 className="truncate text-sm font-semibold text-fg">
+                                    {p.name}
+                                  </h4>
+                                  {p.is_participating && (
+                                    <CheckCircle2
+                                      className="h-3.5 w-3.5 text-emerald-500 shrink-0"
+                                      aria-label="Participando"
+                                    />
+                                  )}
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-fg-muted">
+                                  <span className="rounded bg-elevated px-1.5 py-0.5 font-medium text-fg-secondary">
+                                    @{p.owner_username || "sem-dono"}
+                                  </span>
+                                  <span>{p.category || "Web3"}</span>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span
+                                  className={`font-mono-code text-base font-bold ${scoreColor}`}
+                                >
+                                  {p.fundamental_score}
+                                </span>
+                                <span className="font-mono-code text-[10px] text-fg-muted">
+                                  /100
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-fg-muted">
+                              <span>TVL: {formatUsd(p.tvl_usd)}</span>
+                              <span>·</span>
+                              <span>{p.verdict}</span>
+                              <span>·</span>
+                              <span>
+                                {p.analysis_mode === "gemini" ? "IA" : "Heurístico"}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5 text-[11px]">
+                            <span className="text-fg-muted">
+                              {formatRelativeDate(p.created_at)}
+                            </span>
+                            <button
+                              onClick={async () => {
+                                await onInspectProject(p.id);
+                                onClose();
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-btn px-2.5 py-1 text-[11px] font-medium text-btn-fg hover:opacity-90"
+                            >
+                              <Eye className="h-3 w-3" />
+                              Abrir Análise
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: USERS MANAGEMENT */}
           {tab === "users" && (
             <div className="space-y-5">
-              {/* Create Friend / User Form */}
               <div className="rounded-xl border border-border bg-surface p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-fg">
                   <UserPlus className="h-4 w-4 text-emerald-500" />
-                  Criar Novo Acesso (ex.: para seu amigo)
+                  Criar Novo Acesso
                 </div>
                 <p className="mt-1 text-[11px] text-fg-muted">
-                  O usuário criado terá um painel totalmente isolado (não vê seus projetos nem o botão Dev), mas tudo que ele analisar ou pesquisar aparecerá aqui para você.
+                  O convidado terá um painel isolado, poderá conectar o próprio Telegram no bot e tudo que analisar/pesquisar aparecerá no seu Dashboard Geral.
                 </p>
 
                 <form
@@ -322,7 +610,7 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
                     minLength={3}
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
-                    placeholder="Usuário (ex: joao)"
+                    placeholder="Usuário (ex: atalaia)"
                     className="rounded-lg border border-border bg-canvas px-3 py-2 text-base sm:text-xs text-fg placeholder:text-fg-muted focus:border-border-strong focus:outline-none"
                   />
                   <input
@@ -330,7 +618,7 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
                     required
                     value={newDisplayName}
                     onChange={(e) => setNewDisplayName(e.target.value)}
-                    placeholder="Nome (ex: João Silva)"
+                    placeholder="Nome (ex: Atalaia)"
                     className="rounded-lg border border-border bg-canvas px-3 py-2 text-base sm:text-xs text-fg placeholder:text-fg-muted focus:border-border-strong focus:outline-none"
                   />
                   <input
@@ -380,7 +668,6 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
                 )}
               </div>
 
-              {/* Users List */}
               <div className="space-y-2.5">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
                   Contas Cadastradas ({users.length})
@@ -407,6 +694,12 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
                         >
                           {u.role === "developer" ? "Desenvolvedor" : "Convidado"}
                         </span>
+                        {u.telegram_connected && (
+                          <span className="inline-flex items-center gap-1 rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400">
+                            <Send className="h-2.5 w-2.5" />
+                            Telegram ativo
+                          </span>
+                        )}
                         {!u.is_active && (
                           <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-400">
                             Bloqueado
@@ -433,8 +726,8 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           onClick={() => {
-                            setSelectedUserId(String(u.id));
-                            setTab("projects");
+                            setSelectedUserFilter(String(u.id));
+                            setTab("dashboard");
                           }}
                           className="inline-flex items-center gap-1 rounded-lg border border-border bg-canvas px-2.5 py-1.5 text-[11px] text-fg-secondary hover:border-border-strong hover:text-fg"
                         >
@@ -500,94 +793,11 @@ export function DevSpaceModal({ onClose, onInspectProject }: DevSpaceModalProps)
                     )}
                   </div>
                 ))}
-
-                {nonDevUsers.length === 0 && (
-                  <p className="text-xs text-fg-muted">
-                    Nenhum convidado criado ainda. Use o formulário acima para gerar o acesso do seu amigo.
-                  </p>
-                )}
               </div>
             </div>
           )}
 
-          {tab === "projects" && (
-            <div className="space-y-3">
-              {loading ? (
-                <div className="flex items-center justify-center gap-2 py-12 text-xs text-fg-muted">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Carregando projetos dos usuários...
-                </div>
-              ) : projects.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border py-12 text-center text-xs text-fg-muted">
-                  Nenhum projeto analisado por convidados ainda.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {projects.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex flex-col justify-between rounded-xl border border-border bg-surface p-3.5"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <h4 className="truncate text-sm font-semibold text-fg">
-                                {p.name}
-                              </h4>
-                              {p.is_participating && (
-                                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-                                  Participando
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-0.5 text-[11px] text-fg-muted">
-                              Por{" "}
-                              <strong className="text-fg">
-                                {p.owner_display_name || "Usuário"}
-                              </strong>{" "}
-                              (@{p.owner_username || "?"}) · {formatRelativeDate(p.created_at)}
-                            </p>
-                          </div>
-                          <span className="font-mono-code text-sm font-bold text-fg shrink-0">
-                            {p.fundamental_score}/100
-                          </span>
-                        </div>
-
-                        <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-fg-muted">
-                          <span>{p.category || "Web3"}</span>
-                          <span>TVL: {formatUsd(p.tvl_usd)}</span>
-                          <span>{p.verdict}</span>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
-                        <a
-                          href={p.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="truncate text-[11px] text-fg-muted hover:text-fg max-w-[200px]"
-                        >
-                          {p.url}
-                        </a>
-                        <button
-                          onClick={async () => {
-                            await onInspectProject(p.id);
-                            onClose();
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg bg-btn px-2.5 py-1 text-[11px] font-medium text-btn-fg hover:opacity-90"
-                        >
-                          <Eye className="h-3 w-3" />
-                          Abrir Análise
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
+          {/* TAB 3: ACTIVITY & SEARCHES */}
           {tab === "activity" && (
             <div className="space-y-2">
               {loading ? (

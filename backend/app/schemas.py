@@ -471,6 +471,10 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=6, max_length=128)
 
 
+class UpdateTelegramRequest(BaseModel):
+    telegram_chat_id: Optional[str] = Field(default=None, max_length=64)
+
+
 class UserProfileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -479,6 +483,7 @@ class UserProfileResponse(BaseModel):
     display_name: str
     role: str
     is_active: bool
+    telegram_chat_id: Optional[str] = None
     created_at: datetime
     last_login_at: Optional[datetime] = None
 
@@ -510,12 +515,30 @@ class AdminUserSummaryResponse(BaseModel):
     display_name: str
     role: str
     is_active: bool
+    telegram_chat_id: Optional[str] = None
+    telegram_connected: bool = False
     notes: str = ""
     projects_count: int = 0
+    approved_count: int = 0
     participating_count: int = 0
+    avg_score: float = 0.0
     activity_count: int = 0
     created_at: datetime
     last_login_at: Optional[datetime] = None
+
+
+class AdminOverviewResponse(BaseModel):
+    total_users: int
+    active_users: int
+    telegram_connected_users: int
+    total_projects: int
+    approved_projects: int
+    watchlist_projects: int
+    rejected_projects: int
+    participating_projects: int
+    total_activities: int
+    searches_count: int
+    users: List[AdminUserSummaryResponse] = Field(default_factory=list)
 
 
 class AdminActivityLogResponse(BaseModel):

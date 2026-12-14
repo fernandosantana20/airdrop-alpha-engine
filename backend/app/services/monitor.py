@@ -138,11 +138,21 @@ class RoadmapMonitor:
         ai_summary = await self._summarize_diff_with_gemini(project.name, raw_diff)
         final_summary = ai_summary or heuristic_summary
 
+        # Resolve target Telegram chat_id for this project's owner
+        target_chat_id: Optional[str] = None
+        if project.owner:
+            target_chat_id = (project.owner.telegram_chat_id or "").strip() or None
+            if not target_chat_id and project.owner.role == "developer":
+                target_chat_id = (self.settings.telegram_chat_id or "").strip() or None
+        else:
+            target_chat_id = (self.settings.telegram_chat_id or "").strip() or None
+
         alert_res = await self.notifier.send_roadmap_update_alert(
             project_name=project.name,
             monitored_url=target_url,
             score=project.fundamental_score,
             diff_summary=final_summary,
+            chat_id=target_chat_id,
         )
         alert_sent = bool(alert_res.get("sent", False))
 

@@ -371,6 +371,7 @@ export interface UserProfile {
   display_name: string;
   role: "developer" | "user" | string;
   is_active: boolean;
+  telegram_chat_id?: string | null;
   created_at: string;
   last_login_at: string | null;
 }
@@ -387,12 +388,30 @@ export interface AdminUserSummary {
   display_name: string;
   role: "developer" | "user" | string;
   is_active: boolean;
+  telegram_chat_id?: string | null;
+  telegram_connected?: boolean;
   notes: string;
   projects_count: number;
+  approved_count?: number;
   participating_count: number;
+  avg_score?: number;
   activity_count: number;
   created_at: string;
   last_login_at: string | null;
+}
+
+export interface AdminOverview {
+  total_users: number;
+  active_users: number;
+  telegram_connected_users: number;
+  total_projects: number;
+  approved_projects: number;
+  watchlist_projects: number;
+  rejected_projects: number;
+  participating_projects: number;
+  total_activities: number;
+  searches_count: number;
+  users: AdminUserSummary[];
 }
 
 export interface AdminActivityLog {

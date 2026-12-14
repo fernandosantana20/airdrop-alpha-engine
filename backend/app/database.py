@@ -62,6 +62,7 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     role = Column(String(24), nullable=False, default="user", index=True)  # "developer" | "user"
     is_active = Column(Boolean, default=True, nullable=False)
+    telegram_chat_id = Column(String(64), nullable=True)
     notes = Column(Text, default="", nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
@@ -253,7 +254,15 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     # Safe idempotent column migrations for existing SQLite / Postgres tables
     inspector = inspect(engine)
-    if "projects" in inspector.get_table_names():
+    table_names = inspector.get_table_names()
+    if "users" in table_names:
+        existing_user_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "telegram_chat_id" not in existing_user_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN telegram_chat_id VARCHAR(64)")
+                )
+    if "projects" in table_names:
         existing_cols = {c["name"] for c in inspector.get_columns("projects")}
         json_type = "JSON" if not db_url.startswith("sqlite") else "TEXT"
         migrations = [

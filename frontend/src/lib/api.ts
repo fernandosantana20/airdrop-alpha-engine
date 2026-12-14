@@ -1,5 +1,6 @@
 import type {
   AdminActivityLog,
+  AdminOverview,
   AdminProjectItem,
   AdminUserSummary,
   AirdropTask,
@@ -297,7 +298,15 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateTelegram: (telegram_chat_id: string | null) =>
+    request<UserProfile>("/api/auth/telegram", {
+      method: "PATCH",
+      body: JSON.stringify({ telegram_chat_id }),
+    }),
+
   // --- Exclusive Developer Space ---
+  adminOverview: () => request<AdminOverview>("/api/admin/overview"),
+
   adminListUsers: () => request<AdminUserSummary[]>("/api/admin/users"),
 
   adminCreateUser: (payload: {
@@ -344,8 +353,11 @@ export const api = {
     return request<AdminActivityLog[]>(`/api/admin/activity${suffix}`);
   },
 
-  adminListProjects: (userId?: number) => {
-    const suffix = userId !== undefined ? `?user_id=${userId}` : "";
+  adminListProjects: (params?: { userId?: number; scope?: "all" | "guests" }) => {
+    const qs = new URLSearchParams();
+    if (params?.userId !== undefined) qs.set("user_id", String(params.userId));
+    if (params?.scope) qs.set("scope", params.scope);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<AdminProjectItem[]>(`/api/admin/projects${suffix}`);
   },
 };

@@ -36,6 +36,7 @@ import { DiscoverRadar } from "@/components/DiscoverRadar";
 import { FomoRadar } from "@/components/FomoRadar";
 import { ProjectCard } from "@/components/ProjectCard";
 import { ProjectDetailPanel } from "@/components/ProjectDetailPanel";
+import { TelegramSettingsModal } from "@/components/TelegramSettingsModal";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WalletCheckerModal } from "@/components/WalletCheckerModal";
 
@@ -69,6 +70,7 @@ export default function DashboardPage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isRunningMonitor, setIsRunningMonitor] = useState(false);
   const [showWalletModal, setShowWalletModal] = useState(false);
+  const [showTelegramModal, setShowTelegramModal] = useState(false);
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [banner, setBanner] = useState<{
@@ -332,24 +334,6 @@ export default function DashboardPage() {
     }
   };
 
-  const handleTestTelegram = async () => {
-    setBanner(null);
-    try {
-      const res = await api.testTelegram();
-      setBanner({
-        type: res.sent ? "success" : "info",
-        text: res.sent
-          ? "Alerta de teste enviado no Telegram."
-          : `Telegram: ${res.reason}`,
-      });
-    } catch (err) {
-      setBanner({
-        type: "error",
-        text: `Erro no Telegram: ${err instanceof Error ? err.message : "erro"}`,
-      });
-    }
-  };
-
   if (authLoading) {
     return (
       <div className="flex min-h-[100dvh] w-full items-center justify-center bg-canvas text-xs text-fg-muted">
@@ -440,16 +424,14 @@ export default function DashboardPage() {
               <span className="hidden sm:inline">Carteira</span>
             </button>
 
-            {isDeveloper && (
-              <button
-                onClick={handleTestTelegram}
-                title="Testar alerta no Telegram"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
-              >
-                <Send className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">Telegram</span>
-              </button>
-            )}
+            <button
+              onClick={() => setShowTelegramModal(true)}
+              title="Configurar alertas no seu Telegram"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+            >
+              <Send className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">Telegram</span>
+            </button>
 
             <button
               onClick={handleRunAllMonitors}
@@ -707,6 +689,16 @@ export default function DashboardPage() {
         <DevSpaceModal
           onClose={() => setShowDevSpace(false)}
           onInspectProject={handleSelectProject}
+        />
+      )}
+
+      {/* Per-User Telegram Bot Settings Modal */}
+      {showTelegramModal && (
+        <TelegramSettingsModal
+          user={currentUser}
+          serverTelegramReady={Boolean(health?.telegram_configured)}
+          onClose={() => setShowTelegramModal(false)}
+          onUserUpdated={(updated) => setCurrentUser(updated)}
         />
       )}
 

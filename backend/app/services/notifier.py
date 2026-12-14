@@ -27,18 +27,25 @@ class TelegramNotifier:
     def __init__(self) -> None:
         self.settings = get_settings()
 
-    async def send_message(self, text_html: str) -> Dict[str, object]:
-        if not self.settings.has_telegram_config:
+    async def send_message(
+        self, text_html: str, chat_id: Optional[str] = None
+    ) -> Dict[str, object]:
+        token = (self.settings.telegram_bot_token or "").strip()
+        target_chat = (chat_id or "").strip()
+        if not token:
             return {
                 "sent": False,
-                "reason": "Telegram not configured (set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env).",
+                "reason": "Bot do Telegram não configurado no servidor (TELEGRAM_BOT_TOKEN ausente).",
+            }
+        if not target_chat:
+            return {
+                "sent": False,
+                "reason": "Telegram Chat ID não configurado para esta conta.",
             }
 
-        endpoint = (
-            f"https://api.telegram.org/bot{self.settings.telegram_bot_token}/sendMessage"
-        )
+        endpoint = f"https://api.telegram.org/bot{token}/sendMessage"
         payload = {
-            "chat_id": self.settings.telegram_chat_id,
+            "chat_id": target_chat,
             "text": text_html[:4000],
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
@@ -72,6 +79,7 @@ class TelegramNotifier:
         top_tasks: List[str],
         chains: Optional[List[str]] = None,
         links: Optional[List[Dict[str, str]]] = None,
+        chat_id: Optional[str] = None,
     ) -> Dict[str, object]:
         safe_name = html.escape(project_name)
         safe_url = html.escape(url)
@@ -104,7 +112,7 @@ class TelegramNotifier:
             f"{links_block}"
             f"{tasks_block}"
         )
-        return await self.send_message(msg)
+        return await self.send_message(msg, chat_id=chat_id)
 
     async def send_roadmap_update_alert(
         self,
@@ -112,6 +120,7 @@ class TelegramNotifier:
         monitored_url: str,
         score: int,
         diff_summary: str,
+        chat_id: Optional[str] = None,
     ) -> Dict[str, object]:
         safe_name = html.escape(project_name)
         safe_url = html.escape(monitored_url)
@@ -124,7 +133,7 @@ class TelegramNotifier:
             f"🔗 <a href=\"{safe_url}\">{safe_url}</a>\n\n"
             f"<b>📄 Mudanças Detectadas:</b>\n<pre>{safe_diff}</pre>"
         )
-        return await self.send_message(msg)
+        return await self.send_message(msg, chat_id=chat_id)
 
     async def send_score_change_alert(
         self,
@@ -134,6 +143,7 @@ class TelegramNotifier:
         new_score: int,
         old_verdict: str,
         new_verdict: str,
+        chat_id: Optional[str] = None,
     ) -> Dict[str, object]:
         safe_name = html.escape(project_name)
         safe_url = html.escape(url)
@@ -148,12 +158,15 @@ class TelegramNotifier:
             f"🏷 <b>Veredito:</b> {html.escape(old_verdict)} → <b>{html.escape(new_verdict)}</b>\n"
             f"🔗 <a href=\"{safe_url}\">{safe_url}</a>"
         )
-        return await self.send_message(msg)
+        return await self.send_message(msg, chat_id=chat_id)
 
-    async def send_test_alert(self) -> Dict[str, object]:
+    async def send_test_alert(
+        self, chat_id: Optional[str] = None, display_name: Optional[str] = None
+    ) -> Dict[str, object]:
+        greeting = f"Olá, <b>{html.escape(display_name)}</b>! " if display_name else ""
         msg = (
             "✅ <b>Airdrop Alpha &amp; Due Diligence Engine</b>\n"
-            "Conexão com Telegram Bot verificada com sucesso! "
-            "Você receberá alertas automáticos de projetos aprovados (Score ≥ 70) e mudanças em roadmaps/docs."
+            f"{greeting}Conexão com o Telegram Bot verificada com sucesso! "
+            "Você receberá alertas automáticos dos seus projetos aprovados (Score ≥ 70), mudanças de score e updates em roadmaps/docs."
         )
-        return await self.send_message(msg)
+        return await self.send_message(msg, chat_id=chat_id)
