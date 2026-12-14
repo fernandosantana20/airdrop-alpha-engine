@@ -3,6 +3,8 @@
 import { useState } from "react";
 import {
   BookOpen,
+  CheckCircle2,
+  Circle,
   Globe,
   Instagram,
   Layers,
@@ -16,12 +18,29 @@ import { formatUsd } from "@/lib/api";
 interface ProjectCardProps {
   project: ProjectListItem;
   onSelect: (id: number) => void;
+  onToggleParticipating: (id: number, participating: boolean) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
 }
 
-export function ProjectCard({ project, onSelect, onDelete }: ProjectCardProps) {
+export function ProjectCard({
+  project,
+  onSelect,
+  onToggleParticipating,
+  onDelete,
+}: ProjectCardProps) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [togglingPart, setTogglingPart] = useState(false);
+
+  const handleTogglePart = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setTogglingPart(true);
+    try {
+      await onToggleParticipating(project.id, !project.is_participating);
+    } finally {
+      setTogglingPart(false);
+    }
+  };
 
   const handleConfirmDelete = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -57,7 +76,11 @@ export function ProjectCard({ project, onSelect, onDelete }: ProjectCardProps) {
   return (
     <div
       onClick={() => onSelect(project.id)}
-      className="group cursor-pointer rounded-xl border border-border bg-surface p-4 shadow-sm transition hover:border-border-strong hover:bg-elevated/60 dark:shadow-none"
+      className={`group cursor-pointer rounded-xl border bg-surface p-4 shadow-sm transition hover:border-border-strong hover:bg-elevated/60 dark:shadow-none ${
+        project.is_participating
+          ? "border-emerald-500/50 ring-1 ring-emerald-500/20"
+          : "border-border"
+      }`}
     >
       {/* Top row: Name + Score */}
       <div className="flex items-start justify-between gap-3">
@@ -138,22 +161,56 @@ export function ProjectCard({ project, onSelect, onDelete }: ProjectCardProps) {
         </span>
       </div>
 
-      {/* Metrics & Quick Links */}
-      <div className="mt-3.5 flex items-center justify-between border-t border-border pt-3 text-xs">
-        <div className="flex items-center gap-4">
+      {/* Participation toggle & Metrics */}
+      <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-border pt-3 text-xs">
+        <button
+          type="button"
+          onClick={handleTogglePart}
+          disabled={togglingPart}
+          title={
+            project.is_participating
+              ? "Você está participando deste airdrop (clique para desativar)"
+              : "Marcar que você está participando deste airdrop"
+          }
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+            project.is_participating
+              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+              : "border-border bg-canvas text-fg-secondary hover:border-border-strong hover:text-fg"
+          }`}
+        >
+          {togglingPart ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : project.is_participating ? (
+            <CheckCircle2 className="h-3 w-3" />
+          ) : (
+            <Circle className="h-3 w-3" />
+          )}
+          {project.is_participating ? "Participando" : "Participar"}
+        </button>
+
+        <div className="flex items-center gap-3 text-[11px]">
           <div>
             <span className="text-fg-muted">TVL </span>
             <span className="font-mono-code font-medium text-fg">
               {formatUsd(project.tvl_usd)}
             </span>
           </div>
-          <div>
-            <span className="text-fg-muted">Funding </span>
+          <div className="hidden sm:block">
+            <span className="text-fg-muted">Fund </span>
             <span className="font-mono-code font-medium text-fg">
               {formatUsd(project.funding_usd)}
             </span>
           </div>
         </div>
+      </div>
+
+      {/* Quick Links & Delete */}
+      <div className="mt-2.5 flex items-center justify-between border-t border-border/60 pt-2.5 text-xs">
+        <span className="text-[11px] text-fg-muted">
+          {project.tasks_total > 0
+            ? `${project.tasks_completed}/${project.tasks_total} tarefas`
+            : "Clique para ver detalhes"}
+        </span>
 
         <div
           className="flex items-center gap-2 text-fg-muted"

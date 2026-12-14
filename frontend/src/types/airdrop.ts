@@ -161,6 +161,46 @@ export interface DiscoverProjectItem {
   already_analyzed: boolean;
 }
 
+export interface FomoTokenItem {
+  id: string;
+  name: string;
+  symbol: string;
+  chain: string;
+  chain_label: string;
+  token_address: string;
+  pair_address: string;
+  dex: string;
+  price_usd: number | null;
+  price_change_1h: number;
+  price_change_6h: number;
+  price_change_24h: number;
+  volume_1h_usd: number;
+  volume_24h_usd: number;
+  liquidity_usd: number;
+  fdv_usd: number | null;
+  buys_1h: number;
+  sells_1h: number;
+  buys_24h: number;
+  sells_24h: number;
+  txns_24h: number;
+  buy_pressure_pct: number;
+  vol_liq_ratio: number;
+  age_hours: number | null;
+  boosts_active: number;
+  fomo_score: number;
+  radar_tier: "FORA_DO_RADAR" | "EM_ASCENSAO" | "RADAR_ALTO" | string;
+  radar_label: string;
+  risk_level: "BAIXO" | "MEDIO" | "ALTO" | string;
+  risk_flags: string[];
+  signals: string[];
+  image_url: string | null;
+  dex_url: string;
+  website_url: string | null;
+  twitter_url: string | null;
+  telegram_url: string | null;
+  source: string;
+}
+
 export interface ScoreBreakdown {
   product_utility: number;
   backing_funding: number;
@@ -221,6 +261,7 @@ export interface ProjectListItem {
   alerts_count: number;
   has_waitlist: boolean;
   has_referral: boolean;
+  is_participating: boolean;
   waitlist_url: string | null;
   user_referral_link: string | null;
   cost_model?: string | null;
@@ -274,6 +315,7 @@ export interface ProjectDetail {
   user_referral_link: string | null;
   waitlist_notes: string;
   anti_sybil_strategy: string;
+  is_participating: boolean;
   capital_invested_usd: number;
   gas_spent_usd: number;
   time_spent_hours: number;
@@ -296,6 +338,7 @@ export interface DashboardStats {
   approved_projects: number;
   watchlist_projects: number;
   rejected_projects: number;
+  participating_projects?: number;
   total_tasks: number;
   completed_tasks: number;
   monitored_projects: number;

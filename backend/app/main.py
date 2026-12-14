@@ -19,9 +19,11 @@ from app.schemas import (
     AnalyzeProjectRequest,
     DashboardStatsResponse,
     DiscoverProjectItem,
+    FomoTokenItem,
     HealthResponse,
     MonitorCheckResponse,
     MonitorToggleRequest,
+    ParticipatingToggleRequest,
     ProjectDetailResponse,
     ProjectListItem,
     TaskResponse,
@@ -33,6 +35,7 @@ from app.schemas import (
 from app.services.ai_analyzer import AIDueDiligenceAnalyzer
 from app.services.airdrop_trackers import check_airdrop_platforms, fetch_galxe_space
 from app.services.deep_research import build_deep_metrics
+from app.services.fomo_radar import get_fomo_radar
 from app.services.monitor import RoadmapMonitor
 from app.services.notifier import TelegramNotifier
 from app.services.onchain_data import DefiLlamaClient
@@ -124,6 +127,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)) -> DashboardStatsResponse
         approved_projects=sum(1 for p in projects if p.verdict == "APPROVED"),
         watchlist_projects=sum(1 for p in projects if p.verdict == "WATCHLIST"),
         rejected_projects=sum(1 for p in projects if p.verdict == "REJECTED"),
+        participating_projects=sum(1 for p in projects if bool(p.is_participating)),
         total_tasks=len(tasks),
         completed_tasks=sum(1 for t in tasks if t.completed),
         monitored_projects=sum(1 for p in projects if p.monitoring_enabled),
@@ -167,15 +171,38 @@ async def discover_projects(
     ]
 
 
+@app.get("/api/fomo/radar", response_model=List[FomoTokenItem])
+async def fomo_radar(
+    radar_mode: str = Query(default="all", description="all, off_radar, pumping, buy_pressure"),
+    chain: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    min_liquidity: float = Query(default=10_000, ge=0),
+    sort: str = Query(default="fomo_score"),
+    limit: int = Query(default=30, ge=1, le=60),
+) -> List[FomoTokenItem]:
+    items = await get_fomo_radar(
+        radar_mode=radar_mode,
+        chain=chain,
+        search=search,
+        min_liquidity=min_liquidity,
+        sort=sort,
+        limit=limit,
+    )
+    return [FomoTokenItem(**item) for item in items]
+
+
 @app.get("/api/projects", response_model=List[ProjectListItem])
 def list_projects(
     verdict: Optional[str] = Query(default=None, description="Filter by APPROVED, WATCHLIST, or REJECTED"),
+    participating: Optional[bool] = Query(default=None, description="Filter only projects the user is participating in"),
     search: Optional[str] = Query(default=None, description="Search by name, category, or URL"),
     db: Session = Depends(get_db),
 ) -> List[ProjectListItem]:
     query = db.query(Project).order_by(Project.fundamental_score.desc(), Project.created_at.desc())
     if verdict and verdict.upper() in {"APPROVED", "WATCHLIST", "REJECTED"}:
         query = query.filter(Project.verdict == verdict.upper())
+    if participating is True:
+        query = query.filter(Project.is_participating.is_(True))
 
     projects = query.all()
     if search:
@@ -216,6 +243,7 @@ def list_projects(
                 alerts_count=len(p.roadmap_snapshots),
                 has_waitlist=bool(p.has_waitlist),
                 has_referral=bool(p.has_referral or p.user_referral_link),
+                is_participating=bool(p.is_participating),
                 waitlist_url=p.waitlist_url,
                 user_referral_link=p.user_referral_link,
                 cost_model=(p.deep_metrics or {}).get("cost_model"),
@@ -470,6 +498,25 @@ def delete_project(project_id: int, db: Session = Depends(get_db)) -> dict:
     db.delete(project)
     db.commit()
     return {"deleted": True, "id": project_id}
+
+
+@app.patch(
+    "/api/projects/{project_id}/participating",
+    response_model=ProjectDetailResponse,
+    dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("write"))],
+)
+def update_project_participating(
+    project_id: int,
+    payload: ParticipatingToggleRequest,
+    db: Session = Depends(get_db),
+) -> ProjectDetailResponse:
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    project.is_participating = payload.is_participating
+    db.commit()
+    db.refresh(project)
+    return ProjectDetailResponse.model_validate(project)
 
 
 @app.patch(

@@ -152,6 +152,10 @@ class MonitorToggleRequest(BaseModel):
     monitored_url: Optional[HttpUrl] = None
 
 
+class ParticipatingToggleRequest(BaseModel):
+    is_participating: bool
+
+
 class UpdateReferralRequest(BaseModel):
     user_referral_link: Optional[str] = None
     waitlist_url: Optional[str] = None
@@ -182,6 +186,46 @@ class DiscoverProjectItem(BaseModel):
     listed_at: Optional[int] = None
     alpha_score: int = 50
     already_analyzed: bool = False
+
+
+class FomoTokenItem(BaseModel):
+    id: str
+    name: str
+    symbol: str
+    chain: str
+    chain_label: str
+    token_address: str
+    pair_address: str = ""
+    dex: str = ""
+    price_usd: Optional[float] = None
+    price_change_1h: float = 0.0
+    price_change_6h: float = 0.0
+    price_change_24h: float = 0.0
+    volume_1h_usd: float = 0.0
+    volume_24h_usd: float = 0.0
+    liquidity_usd: float = 0.0
+    fdv_usd: Optional[float] = None
+    buys_1h: int = 0
+    sells_1h: int = 0
+    buys_24h: int = 0
+    sells_24h: int = 0
+    txns_24h: int = 0
+    buy_pressure_pct: float = 50.0
+    vol_liq_ratio: float = 0.0
+    age_hours: Optional[float] = None
+    boosts_active: int = 0
+    fomo_score: int = 50
+    radar_tier: str = "FORA_DO_RADAR"
+    radar_label: str = "Fora do Radar"
+    risk_level: str = "MEDIO"
+    risk_flags: List[str] = Field(default_factory=list)
+    signals: List[str] = Field(default_factory=list)
+    image_url: Optional[str] = None
+    dex_url: str
+    website_url: Optional[str] = None
+    twitter_url: Optional[str] = None
+    telegram_url: Optional[str] = None
+    source: str = "dexscreener"
 
 
 # ---------------------------------------------------------------------------
@@ -265,6 +309,7 @@ class ProjectListItem(BaseModel):
     alerts_count: int = 0
     has_waitlist: bool = False
     has_referral: bool = False
+    is_participating: bool = False
     waitlist_url: Optional[str] = None
     user_referral_link: Optional[str] = None
     cost_model: Optional[str] = None
@@ -311,7 +356,7 @@ class ProjectDetailResponse(BaseModel):
     def _coerce_none_float(cls, v):
         return 0.0 if v is None else float(v)
 
-    @field_validator("has_waitlist", "has_referral", mode="before")
+    @field_validator("has_waitlist", "has_referral", "is_participating", mode="before")
     @classmethod
     def _coerce_none_bool(cls, v):
         return False if v is None else bool(v)
@@ -345,6 +390,7 @@ class ProjectDetailResponse(BaseModel):
     user_referral_link: Optional[str] = None
     waitlist_notes: str = ""
     anti_sybil_strategy: str
+    is_participating: bool = False
     capital_invested_usd: float = 0.0
     gas_spent_usd: float = 0.0
     time_spent_hours: float = 0.0
@@ -367,6 +413,7 @@ class DashboardStatsResponse(BaseModel):
     approved_projects: int
     watchlist_projects: int
     rejected_projects: int
+    participating_projects: int = 0
     total_tasks: int
     completed_tasks: int
     monitored_projects: int

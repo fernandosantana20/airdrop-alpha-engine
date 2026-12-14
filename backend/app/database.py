@@ -103,6 +103,7 @@ class Project(Base):
     anti_sybil_strategy = Column(Text, nullable=False, default="")
 
     # Personal investment, time, points & reward tracker
+    is_participating = Column(Boolean, default=False, nullable=False)
     capital_invested_usd = Column(Float, default=0.0, nullable=False)
     gas_spent_usd = Column(Float, default=0.0, nullable=False)
     time_spent_hours = Column(Float, default=0.0, nullable=False)
@@ -232,6 +233,7 @@ def init_db() -> None:
             ("points_accumulated", "VARCHAR(120) DEFAULT ''"),
             ("reward_received_usd", "DOUBLE PRECISION DEFAULT 0" if not db_url.startswith("sqlite") else "REAL DEFAULT 0"),
             ("investment_notes", "TEXT DEFAULT ''"),
+            ("is_participating", "BOOLEAN DEFAULT FALSE"),
         ]
         with engine.begin() as conn:
             for col_name, col_type in migrations:

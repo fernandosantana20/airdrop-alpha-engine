@@ -2,6 +2,7 @@ import type {
   AirdropTask,
   DashboardStats,
   DiscoverProjectItem,
+  FomoTokenItem,
   HealthStatus,
   MonitorCheckResult,
   ProjectDetail,
@@ -76,10 +77,17 @@ export const api = {
 
   stats: () => request<DashboardStats>("/api/stats"),
 
-  listProjects: (params?: { verdict?: string; search?: string }) => {
+  listProjects: (params?: {
+    verdict?: string;
+    participating?: boolean;
+    search?: string;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.verdict && params.verdict !== "ALL") {
       qs.set("verdict", params.verdict);
+    }
+    if (params?.participating) {
+      qs.set("participating", "true");
     }
     if (params?.search?.trim()) {
       qs.set("search", params.search.trim());
@@ -113,6 +121,12 @@ export const api = {
     request<AirdropTask>(`/api/tasks/${taskId}`, {
       method: "PATCH",
       body: JSON.stringify({ completed }),
+    }),
+
+  updateParticipating: (projectId: number, is_participating: boolean) =>
+    request<ProjectDetail>(`/api/projects/${projectId}/participating`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_participating }),
     }),
 
   updateMonitoring: (
@@ -170,6 +184,37 @@ export const api = {
     if (params?.limit !== undefined) qs.set("limit", String(params.limit));
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<DiscoverProjectItem[]>(`/api/discover${suffix}`);
+  },
+
+  fomoRadar: (params?: {
+    radar_mode?: string;
+    chain?: string;
+    search?: string;
+    min_liquidity?: number;
+    sort?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.radar_mode && params.radar_mode !== "all") {
+      qs.set("radar_mode", params.radar_mode);
+    }
+    if (params?.chain && params.chain !== "all") {
+      qs.set("chain", params.chain);
+    }
+    if (params?.search?.trim()) {
+      qs.set("search", params.search.trim());
+    }
+    if (params?.min_liquidity !== undefined) {
+      qs.set("min_liquidity", String(params.min_liquidity));
+    }
+    if (params?.sort) {
+      qs.set("sort", params.sort);
+    }
+    if (params?.limit !== undefined) {
+      qs.set("limit", String(params.limit));
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<FomoTokenItem[]>(`/api/fomo/radar${suffix}`);
   },
 
   checkProjectUpdates: (projectId: number) =>

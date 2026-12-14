@@ -47,6 +47,7 @@ interface ProjectDetailPanelProps {
   }) => Promise<void>;
   onToggleTask: (taskId: number, completed: boolean) => Promise<void>;
   onToggleMonitor: (enabled: boolean) => Promise<void>;
+  onToggleParticipating: (participating: boolean) => Promise<void>;
   onCheckUpdates: () => Promise<MonitorCheckResult | null>;
   onDelete: (id: number) => Promise<void>;
 }
@@ -129,11 +130,13 @@ export function ProjectDetailPanel({
   onSaveTracker,
   onToggleTask,
   onToggleMonitor,
+  onToggleParticipating,
   onCheckUpdates,
   onDelete,
 }: ProjectDetailPanelProps) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
+  const [togglingParticipating, setTogglingParticipating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
   const [refInput, setRefInput] = useState(project.user_referral_link || "");
@@ -308,6 +311,15 @@ export function ProjectDetailPanel({
     }
   };
 
+  const handleToggleParticipatingClick = async () => {
+    setTogglingParticipating(true);
+    try {
+      await onToggleParticipating(!project.is_participating);
+    } finally {
+      setTogglingParticipating(false);
+    }
+  };
+
   const completedCount = project.tasks.filter((t) => t.completed).length;
 
   return (
@@ -345,6 +357,30 @@ export function ProjectDetailPanel({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={handleToggleParticipatingClick}
+              disabled={togglingParticipating}
+              title={
+                project.is_participating
+                  ? "Você está participando deste airdrop (clique para desativar)"
+                  : "Ativar participação neste airdrop"
+              }
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition disabled:opacity-50 ${
+                project.is_participating
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                  : "border-border bg-canvas/80 text-fg-secondary hover:border-border-strong hover:text-fg"
+              }`}
+            >
+              {togglingParticipating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : project.is_participating ? (
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              ) : (
+                <Circle className="h-3.5 w-3.5" />
+              )}
+              <span>{project.is_participating ? "Participando" : "Participar"}</span>
+            </button>
+
             <button
               onClick={handleCopyDossier}
               title="Copiar dossiê completo em Markdown"

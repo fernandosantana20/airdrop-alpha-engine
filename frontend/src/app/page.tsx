@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUpDown, KeyRound, Radar, Search, Send, Wallet, X } from "lucide-react";
+import { ArrowUpDown, Flame, KeyRound, Radar, Search, Send, Wallet, X } from "lucide-react";
 import type {
   DashboardStats,
   HealthStatus,
@@ -11,6 +11,7 @@ import type {
 import { api, formatUsd, getStoredApiKey, setStoredApiKey } from "@/lib/api";
 import { AnalyzeForm } from "@/components/AnalyzeForm";
 import { DiscoverRadar } from "@/components/DiscoverRadar";
+import { FomoRadar } from "@/components/FomoRadar";
 import { ProjectCard } from "@/components/ProjectCard";
 import { ProjectDetailPanel } from "@/components/ProjectDetailPanel";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -18,6 +19,7 @@ import { WalletCheckerModal } from "@/components/WalletCheckerModal";
 
 const VERDICT_TABS = [
   { id: "ALL", label: "Todos" },
+  { id: "PARTICIPATING", label: "Participando" },
   { id: "APPROVED", label: "Aprovados" },
   { id: "WATCHLIST", label: "Watchlist" },
   { id: "WAITLIST_REF", label: "Waitlist / Referral" },
@@ -30,7 +32,7 @@ export default function DashboardPage() {
   const [projects, setProjects] = useState<ProjectListItem[]>([]);
   const [selectedProject, setSelectedProject] = useState<ProjectDetail | null>(null);
 
-  const [activeView, setActiveView] = useState<"portfolio" | "discover">("portfolio");
+  const [activeView, setActiveView] = useState<"portfolio" | "discover" | "fomo">("portfolio");
   const [verdictFilter, setVerdictFilter] = useState<string>("ALL");
   const [sortBy, setSortBy] = useState<
     "priority" | "date_desc" | "date_asc" | "name_asc" | "name_desc" | "tvl_desc"
@@ -49,11 +51,18 @@ export default function DashboardPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const apiVerdict = verdictFilter === "WAITLIST_REF" ? "ALL" : verdictFilter;
+      const apiVerdict =
+        verdictFilter === "WAITLIST_REF" || verdictFilter === "PARTICIPATING"
+          ? "ALL"
+          : verdictFilter;
       const [h, s, list] = await Promise.all([
         api.health(),
         api.stats(),
-        api.listProjects({ verdict: apiVerdict, search: searchQuery }),
+        api.listProjects({
+          verdict: apiVerdict,
+          participating: verdictFilter === "PARTICIPATING" ? true : undefined,
+          search: searchQuery,
+        }),
       ]);
       setHealth(h);
       setStats(s);
@@ -166,6 +175,20 @@ export default function DashboardPage() {
     if (!selectedProject) return;
     const updated = await api.updateMonitoring(selectedProject.id, enabled);
     setSelectedProject(updated);
+    await loadData();
+  };
+
+  const handleToggleParticipating = async (id: number, participating: boolean) => {
+    const updated = await api.updateParticipating(id, participating);
+    if (selectedProject?.id === id) {
+      setSelectedProject(updated);
+    }
+    setBanner({
+      type: participating ? "success" : "info",
+      text: participating
+        ? `${updated.name} marcado como "Participando".`
+        : `${updated.name} removido de "Participando".`,
+    });
     await loadData();
   };
 
@@ -366,6 +389,17 @@ export default function DashboardPage() {
             >
               Descobrir Alpha
             </button>
+            <button
+              onClick={() => setActiveView("fomo")}
+              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-medium transition ${
+                activeView === "fomo"
+                  ? "bg-btn text-btn-fg"
+                  : "text-fg-muted hover:text-fg"
+              }`}
+            >
+              <Flame className="h-3 w-3 text-orange-500" />
+              Radar FOMO
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
@@ -373,6 +407,12 @@ export default function DashboardPage() {
               Auditados{" "}
               <strong className="ml-1 font-mono-code text-fg">
                 {stats?.total_projects ?? 0}
+              </strong>
+            </span>
+            <span>
+              Participando{" "}
+              <strong className="ml-1 font-mono-code text-emerald-600 dark:text-emerald-400">
+                {stats?.participating_projects ?? 0}
               </strong>
             </span>
             <span>
@@ -435,6 +475,15 @@ export default function DashboardPage() {
         {activeView === "discover" ? (
           <div className="mt-4">
             <DiscoverRadar
+              onAnalyzeUrl={async (url) => {
+                await handleAnalyze({ url, force_refresh: true });
+                setActiveView("portfolio");
+              }}
+            />
+          </div>
+        ) : activeView === "fomo" ? (
+          <div className="mt-4">
+            <FomoRadar
               onAnalyzeUrl={async (url) => {
                 await handleAnalyze({ url, force_refresh: true });
                 setActiveView("portfolio");
@@ -510,6 +559,7 @@ export default function DashboardPage() {
                       key={proj.id}
                       project={proj}
                       onSelect={handleSelectProject}
+                      onToggleParticipating={handleToggleParticipating}
                       onDelete={handleDeleteProject}
                     />
                   ))}
@@ -530,6 +580,9 @@ export default function DashboardPage() {
           onSaveTracker={handleSaveTracker}
           onToggleTask={handleToggleTask}
           onToggleMonitor={handleToggleMonitor}
+          onToggleParticipating={(participating) =>
+            handleToggleParticipating(selectedProject.id, participating)
+          }
           onCheckUpdates={handleCheckUpdates}
           onDelete={handleDeleteProject}
         />
