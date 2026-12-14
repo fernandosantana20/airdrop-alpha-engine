@@ -53,13 +53,54 @@ class Base(DeclarativeBase):
     pass
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(64), nullable=False, unique=True, index=True)
+    display_name = Column(String(120), nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(String(24), nullable=False, default="user", index=True)  # "developer" | "user"
+    is_active = Column(Boolean, default=True, nullable=False)
+    notes = Column(Text, default="", nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
+
+    projects = relationship("Project", back_populates="owner")
+    activity_logs = relationship(
+        "UserActivityLog",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        order_by="UserActivityLog.created_at.desc()",
+    )
+
+
+class UserActivityLog(Base):
+    __tablename__ = "user_activity_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    action = Column(String(48), nullable=False, index=True)
+    target = Column(String(300), nullable=False, default="")
+    details = Column(JSON, default=dict, nullable=False)
+    ip_address = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+    user = relationship("User", back_populates="activity_logs")
+
+
 class Project(Base):
     __tablename__ = "projects"
 
     id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     name = Column(String(200), nullable=False, index=True)
     slug = Column(String(200), nullable=False, index=True)
-    url = Column(String(500), nullable=False, unique=True, index=True)
+    url = Column(String(500), nullable=False, index=True)
 
     # Discovered links
     docs_url = Column(String(500), nullable=True)
@@ -123,6 +164,7 @@ class Project(Base):
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
+    owner = relationship("User", back_populates="projects")
     tasks = relationship(
         "AirdropTask",
         back_populates="project",
@@ -234,6 +276,7 @@ def init_db() -> None:
             ("reward_received_usd", "DOUBLE PRECISION DEFAULT 0" if not db_url.startswith("sqlite") else "REAL DEFAULT 0"),
             ("investment_notes", "TEXT DEFAULT ''"),
             ("is_participating", "BOOLEAN DEFAULT FALSE"),
+            ("owner_id", "INTEGER"),
         ]
         with engine.begin() as conn:
             for col_name, col_type in migrations:
@@ -241,6 +284,23 @@ def init_db() -> None:
                     conn.execute(
                         text(f"ALTER TABLE projects ADD COLUMN {col_name} {col_type}")
                     )
+            # Relax old global unique constraint on projects.url so different users can analyze the same URL independently
+            if not db_url.startswith("sqlite"):
+                try:
+                    conn.execute(
+                        text("ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_url_key")
+                    )
+                    conn.execute(
+                        text("DROP INDEX IF EXISTS ix_projects_url")
+                    )
+                    conn.execute(
+                        text("CREATE INDEX IF NOT EXISTS ix_projects_url ON projects (url)")
+                    )
+                    conn.execute(
+                        text("CREATE INDEX IF NOT EXISTS ix_projects_owner_id ON projects (owner_id)")
+                    )
+                except Exception:
+                    pass
 
 
 def get_db() -> Generator[Session, None, None]:

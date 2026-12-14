@@ -1,15 +1,37 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUpDown, Flame, KeyRound, Radar, Search, Send, Wallet, X } from "lucide-react";
+import {
+  ArrowUpDown,
+  Flame,
+  KeyRound,
+  Loader2,
+  LogOut,
+  Radar,
+  Search,
+  Send,
+  Shield,
+  Wallet,
+  X,
+} from "lucide-react";
 import type {
   DashboardStats,
   HealthStatus,
   ProjectDetail,
   ProjectListItem,
+  UserProfile,
 } from "@/types/airdrop";
-import { api, formatUsd, getStoredApiKey, setStoredApiKey } from "@/lib/api";
+import {
+  api,
+  formatUsd,
+  getStoredApiKey,
+  getStoredAuthToken,
+  setStoredApiKey,
+  setStoredAuthToken,
+} from "@/lib/api";
 import { AnalyzeForm } from "@/components/AnalyzeForm";
+import { AuthScreen } from "@/components/AuthScreen";
+import { DevSpaceModal } from "@/components/DevSpaceModal";
 import { DiscoverRadar } from "@/components/DiscoverRadar";
 import { FomoRadar } from "@/components/FomoRadar";
 import { ProjectCard } from "@/components/ProjectCard";
@@ -27,6 +49,11 @@ const VERDICT_TABS = [
 ] as const;
 
 export default function DashboardPage() {
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authInitialized, setAuthInitialized] = useState(true);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [showDevSpace, setShowDevSpace] = useState(false);
+
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [projects, setProjects] = useState<ProjectListItem[]>([]);
@@ -49,7 +76,46 @@ export default function DashboardPage() {
     text: string;
   } | null>(null);
 
+  const handleLogout = useCallback(() => {
+    setStoredAuthToken("");
+    setCurrentUser(null);
+    setSelectedProject(null);
+    setShowDevSpace(false);
+    setProjects([]);
+    setStats(null);
+  }, []);
+
+  // Bootstrap authentication state on first mount
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const st = await api.authStatus();
+        if (!active) return;
+        setAuthInitialized(st.initialized);
+        const token = getStoredAuthToken();
+        if (st.initialized && token) {
+          try {
+            const me = await api.authMe();
+            if (active) setCurrentUser(me);
+          } catch {
+            setStoredAuthToken("");
+            if (active) setCurrentUser(null);
+          }
+        }
+      } catch {
+        // ignore network hiccup on initial check
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const loadData = useCallback(async () => {
+    if (!currentUser) return;
     try {
       const apiVerdict =
         verdictFilter === "WAITLIST_REF" || verdictFilter === "PARTICIPATING"
@@ -72,18 +138,23 @@ export default function DashboardPage() {
           : list
       );
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "desconhecido";
+      if (msg.includes("Sessão inválida") || msg.includes("Autenticação necessária")) {
+        handleLogout();
+        return;
+      }
       setBanner({
         type: "error",
-        text: `Erro de conexão com a API (${
-          err instanceof Error ? err.message : "desconhecido"
-        }).`,
+        text: `Erro de conexão com a API (${msg}).`,
       });
     }
-  }, [verdictFilter, searchQuery]);
+  }, [currentUser, verdictFilter, searchQuery, handleLogout]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (currentUser) {
+      loadData();
+    }
+  }, [currentUser, loadData]);
 
   const handleAnalyze = async (payload: {
     url: string;
@@ -279,6 +350,29 @@ export default function DashboardPage() {
     }
   };
 
+  if (authLoading) {
+    return (
+      <div className="flex min-h-[100dvh] w-full items-center justify-center bg-canvas text-xs text-fg-muted">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        Verificando sessão...
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <AuthScreen
+        initialized={authInitialized}
+        onAuthenticated={(user) => {
+          setAuthInitialized(true);
+          setCurrentUser(user);
+        }}
+      />
+    );
+  }
+
+  const isDeveloper = currentUser.role === "developer";
+
   return (
     <div className="min-h-[100dvh] w-full pb-12">
       {/* Floating Top Navbar — Full Fluid Responsive Width */}
@@ -308,7 +402,17 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {health?.auth_required && (
+            {isDeveloper && (
+              <button
+                onClick={() => setShowDevSpace(true)}
+                title="Espaço do Desenvolvedor — Gerenciar usuários e acompanhar análises"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 transition hover:bg-emerald-500/20"
+              >
+                <Shield className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Dev</span>
+              </button>
+            )}
+            {health?.auth_required && isDeveloper && (
               <button
                 onClick={() => {
                   setApiKeyInput(getStoredApiKey());
@@ -322,28 +426,30 @@ export default function DashboardPage() {
               </button>
             )}
             {health && (
-              <span className="hidden md:inline-flex h-8 items-center rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary">
+              <span className="hidden lg:inline-flex h-8 items-center rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary">
                 {health.gemini_configured ? "Gemini" : "Heurístico"}
               </span>
             )}
 
             <button
               onClick={() => setShowWalletModal(true)}
-              title="Verificar saúde Anti-Sybil da sua carteira EVM"
+              title="Verificar saúde Anti-Sybil da sua carteira EVM / Solana"
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
             >
               <Wallet className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Carteira</span>
             </button>
 
-            <button
-              onClick={handleTestTelegram}
-              title="Testar alerta no Telegram"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
-            >
-              <Send className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Telegram</span>
-            </button>
+            {isDeveloper && (
+              <button
+                onClick={handleTestTelegram}
+                title="Testar alerta no Telegram"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+              >
+                <Send className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Telegram</span>
+              </button>
+            )}
 
             <button
               onClick={handleRunAllMonitors}
@@ -360,6 +466,14 @@ export default function DashboardPage() {
             </button>
 
             <ThemeToggle />
+
+            <button
+              onClick={handleLogout}
+              title={`Sair (@${currentUser.username})`}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-canvas/80 px-2 text-xs text-fg-muted transition hover:border-rose-500/40 hover:text-rose-600 dark:hover:text-rose-400"
+            >
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
+            </button>
           </div>
         </header>
       </div>
@@ -585,6 +699,14 @@ export default function DashboardPage() {
           }
           onCheckUpdates={handleCheckUpdates}
           onDelete={handleDeleteProject}
+        />
+      )}
+
+      {/* Exclusive Developer Space Modal */}
+      {showDevSpace && isDeveloper && (
+        <DevSpaceModal
+          onClose={() => setShowDevSpace(false)}
+          onInspectProject={handleSelectProject}
         />
       )}
 

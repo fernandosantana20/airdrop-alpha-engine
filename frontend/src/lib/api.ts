@@ -1,5 +1,10 @@
 import type {
+  AdminActivityLog,
+  AdminProjectItem,
+  AdminUserSummary,
   AirdropTask,
+  AuthStatus,
+  AuthTokenResponse,
   DashboardStats,
   DiscoverProjectItem,
   FomoTokenItem,
@@ -7,6 +12,7 @@ import type {
   MonitorCheckResult,
   ProjectDetail,
   ProjectListItem,
+  UserProfile,
   WalletCheckResult,
 } from "@/types/airdrop";
 
@@ -25,6 +31,27 @@ function getApiBase(): string {
 }
 
 const API_KEY_STORAGE = "airdrop-alpha-api-key";
+const AUTH_TOKEN_STORAGE = "airdrop-alpha-auth-token";
+
+export function getStoredAuthToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return localStorage.getItem(AUTH_TOKEN_STORAGE) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setStoredAuthToken(token: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const cleaned = token.trim();
+    if (cleaned) localStorage.setItem(AUTH_TOKEN_STORAGE, cleaned);
+    else localStorage.removeItem(AUTH_TOKEN_STORAGE);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function getStoredApiKey(): string {
   if (typeof window === "undefined") return "";
@@ -48,10 +75,12 @@ export function setStoredApiKey(key: string): void {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const apiKey = getStoredApiKey();
+  const authToken = getStoredAuthToken();
   const res = await fetch(`${getApiBase()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       ...(apiKey ? { "X-API-Key": apiKey } : {}),
       ...(init?.headers || {}),
     },
@@ -237,6 +266,88 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ address }),
     }),
+
+  // --- Auth & Session ---
+  authStatus: () => request<AuthStatus>("/api/auth/status"),
+
+  authSetup: (payload: {
+    username: string;
+    display_name: string;
+    password: string;
+  }) =>
+    request<AuthTokenResponse>("/api/auth/setup", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  authLogin: (payload: { username: string; password: string }) =>
+    request<AuthTokenResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  authMe: () => request<UserProfile>("/api/auth/me"),
+
+  changePassword: (payload: {
+    current_password: string;
+    new_password: string;
+  }) =>
+    request<{ updated: boolean }>("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // --- Exclusive Developer Space ---
+  adminListUsers: () => request<AdminUserSummary[]>("/api/admin/users"),
+
+  adminCreateUser: (payload: {
+    username: string;
+    display_name: string;
+    password: string;
+    role?: "user" | "developer";
+    notes?: string;
+  }) =>
+    request<AdminUserSummary>("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  adminUpdateUser: (
+    userId: number,
+    payload: {
+      display_name?: string;
+      password?: string;
+      is_active?: boolean;
+      notes?: string;
+    }
+  ) =>
+    request<AdminUserSummary>(`/api/admin/users/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  adminDeleteUser: (userId: number) =>
+    request<{ deleted: boolean; id: number }>(`/api/admin/users/${userId}`, {
+      method: "DELETE",
+    }),
+
+  adminListActivity: (params?: {
+    user_id?: number;
+    action?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.user_id !== undefined) qs.set("user_id", String(params.user_id));
+    if (params?.action && params.action !== "ALL") qs.set("action", params.action);
+    if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<AdminActivityLog[]>(`/api/admin/activity${suffix}`);
+  },
+
+  adminListProjects: (userId?: number) => {
+    const suffix = userId !== undefined ? `?user_id=${userId}` : "";
+    return request<AdminProjectItem[]>(`/api/admin/projects${suffix}`);
+  },
 };
 
 export function formatUsd(value: number | null | undefined): string {

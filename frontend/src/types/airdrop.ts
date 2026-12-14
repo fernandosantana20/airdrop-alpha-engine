@@ -360,6 +360,59 @@ export interface HealthStatus {
   scheduler_running: boolean;
 }
 
+export interface AuthStatus {
+  initialized: boolean;
+  auth_required: boolean;
+}
+
+export interface UserProfile {
+  id: number;
+  username: string;
+  display_name: string;
+  role: "developer" | "user" | string;
+  is_active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  user: UserProfile;
+}
+
+export interface AdminUserSummary {
+  id: number;
+  username: string;
+  display_name: string;
+  role: "developer" | "user" | string;
+  is_active: boolean;
+  notes: string;
+  projects_count: number;
+  participating_count: number;
+  activity_count: number;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AdminActivityLog {
+  id: number;
+  user_id: number;
+  username: string;
+  display_name: string;
+  action: string;
+  target: string;
+  details: Record<string, unknown>;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export interface AdminProjectItem extends ProjectListItem {
+  owner_id: number | null;
+  owner_username: string | null;
+  owner_display_name: string | null;
+}
+
 export interface MonitorCheckResult {
   project_id: number;
   project_name: string;

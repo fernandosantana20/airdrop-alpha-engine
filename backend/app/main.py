@@ -8,15 +8,42 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
+from app.auth import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    log_user_activity,
+    require_developer,
+    verify_password,
+)
 from app.config import get_settings
-from app.database import AirdropTask, Project, RoadmapSnapshot, ScoreHistory, get_db, init_db
+from app.database import (
+    AirdropTask,
+    Project,
+    RoadmapSnapshot,
+    ScoreHistory,
+    User,
+    UserActivityLog,
+    get_db,
+    init_db,
+)
 from app.security import enforce_rate_limit, require_api_key
 from app.schemas import (
+    AdminActivityLogResponse,
+    AdminCreateUserRequest,
+    AdminProjectItemResponse,
+    AdminUpdateUserRequest,
+    AdminUserSummaryResponse,
     AnalyzeProjectRequest,
+    AuthLoginRequest,
+    AuthSetupRequest,
+    AuthStatusResponse,
+    AuthTokenResponse,
+    ChangePasswordRequest,
     DashboardStatsResponse,
     DiscoverProjectItem,
     FomoTokenItem,
@@ -30,6 +57,7 @@ from app.schemas import (
     TaskToggleRequest,
     UpdateReferralRequest,
     UpdateTrackerRequest,
+    UserProfileResponse,
     WalletCheckRequest,
 )
 from app.services.ai_analyzer import AIDueDiligenceAnalyzer
@@ -56,6 +84,58 @@ roadmap_monitor = RoadmapMonitor()
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug or "project"
+
+
+def _serialize_project_list_item(p: Project) -> ProjectListItem:
+    return ProjectListItem(
+        id=p.id,
+        name=p.name,
+        slug=p.slug,
+        url=p.url,
+        docs_url=p.docs_url,
+        twitter_url=p.twitter_url,
+        telegram_url=p.telegram_url,
+        instagram_url=p.instagram_url,
+        category=p.category,
+        chains=p.chains or [],
+        tvl_usd=p.tvl_usd,
+        funding_usd=p.funding_usd,
+        fundamental_score=p.fundamental_score,
+        verdict=p.verdict,
+        analysis_mode=p.analysis_mode,
+        monitoring_enabled=p.monitoring_enabled,
+        last_checked_at=p.last_checked_at,
+        created_at=p.created_at,
+        tasks_total=len(p.tasks),
+        tasks_completed=sum(1 for t in p.tasks if t.completed),
+        alerts_count=len(p.roadmap_snapshots),
+        has_waitlist=bool(p.has_waitlist),
+        has_referral=bool(p.has_referral or p.user_referral_link),
+        is_participating=bool(p.is_participating),
+        waitlist_url=p.waitlist_url,
+        user_referral_link=p.user_referral_link,
+        cost_model=(p.deep_metrics or {}).get("cost_model"),
+        profitability_rating=(p.deep_metrics or {}).get("profitability_rating"),
+        fees_30d_usd=(p.deep_metrics or {}).get("fees_30d_usd"),
+        hacks_count=int((p.deep_metrics or {}).get("hacks_count") or 0),
+        capital_invested_usd=float(p.capital_invested_usd or 0.0),
+        gas_spent_usd=float(p.gas_spent_usd or 0.0),
+        time_spent_hours=float(p.time_spent_hours or 0.0),
+        points_accumulated=p.points_accumulated or "",
+        reward_received_usd=float(p.reward_received_usd or 0.0),
+    )
+
+
+def _get_accessible_project(
+    db: Session, project_id: int, current_user: User, allow_developer: bool = False
+) -> Project:
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    if project.owner_id != current_user.id:
+        if not (allow_developer and current_user.role == "developer"):
+            raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    return project
 
 
 @asynccontextmanager
@@ -111,11 +191,351 @@ async def health_check() -> HealthResponse:
     )
 
 
+# ---------------------------------------------------------------------------
+# Authentication & User Session Routes
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/auth/status", response_model=AuthStatusResponse)
+def auth_status(db: Session = Depends(get_db)) -> AuthStatusResponse:
+    has_dev = db.query(User).filter(User.role == "developer").first() is not None
+    return AuthStatusResponse(initialized=has_dev, auth_required=True)
+
+
+@app.post(
+    "/api/auth/setup",
+    response_model=AuthTokenResponse,
+    dependencies=[Depends(enforce_rate_limit("auth_setup", max_per_minute=5))],
+)
+def setup_developer_account(
+    payload: AuthSetupRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> AuthTokenResponse:
+    if db.query(User).filter(User.role == "developer").first() is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="O sistema já possui uma conta de desenvolvedor configurada.",
+        )
+
+    username = re.sub(r"[^a-z0-9._-]", "", payload.username.strip().lower())
+    if len(username) < 3:
+        raise HTTPException(
+            status_code=400,
+            detail="Nome de usuário inválido (mínimo 3 caracteres alfanuméricos).",
+        )
+
+    now = datetime.now(timezone.utc)
+    dev_user = User(
+        username=username,
+        display_name=payload.display_name.strip(),
+        password_hash=hash_password(payload.password),
+        role="developer",
+        is_active=True,
+        notes="Conta principal do desenvolvedor",
+        last_login_at=now,
+    )
+    db.add(dev_user)
+    db.flush()
+
+    # Assign all pre-existing projects in the DB to the developer account
+    db.query(Project).filter(Project.owner_id.is_(None)).update(
+        {Project.owner_id: dev_user.id}, synchronize_session=False
+    )
+    db.commit()
+    db.refresh(dev_user)
+
+    log_user_activity(db, dev_user, "SETUP_DEVELOPER", dev_user.username, {}, request)
+    token = create_access_token(dev_user, db)
+    return AuthTokenResponse(
+        access_token=token,
+        user=UserProfileResponse.model_validate(dev_user),
+    )
+
+
+@app.post(
+    "/api/auth/login",
+    response_model=AuthTokenResponse,
+    dependencies=[Depends(enforce_rate_limit("auth_login", max_per_minute=10))],
+)
+def login_user(
+    payload: AuthLoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> AuthTokenResponse:
+    username = payload.username.strip().lower()
+    user = db.query(User).filter(User.username == username).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=401,
+            detail="Usuário ou senha incorretos.",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Esta conta foi desativada pelo administrador.",
+        )
+
+    user.last_login_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(user)
+
+    log_user_activity(db, user, "LOGIN", user.username, {}, request)
+    token = create_access_token(user, db)
+    return AuthTokenResponse(
+        access_token=token,
+        user=UserProfileResponse.model_validate(user),
+    )
+
+
+@app.get("/api/auth/me", response_model=UserProfileResponse)
+def get_me(current_user: User = Depends(get_current_user)) -> UserProfileResponse:
+    return UserProfileResponse.model_validate(current_user)
+
+
+@app.post(
+    "/api/auth/change-password",
+    dependencies=[Depends(enforce_rate_limit("auth_pw", max_per_minute=6))],
+)
+def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="Senha atual incorreta.")
+    current_user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"updated": True}
+
+
+# ---------------------------------------------------------------------------
+# Exclusive Developer Space Routes (role == "developer" only)
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/admin/users", response_model=List[AdminUserSummaryResponse])
+def admin_list_users(
+    dev: User = Depends(require_developer),
+    db: Session = Depends(get_db),
+) -> List[AdminUserSummaryResponse]:
+    users = db.query(User).order_by(User.created_at.asc()).all()
+    result: List[AdminUserSummaryResponse] = []
+    for u in users:
+        u_projects = db.query(Project).filter(Project.owner_id == u.id).all()
+        act_count = (
+            db.query(UserActivityLog).filter(UserActivityLog.user_id == u.id).count()
+        )
+        result.append(
+            AdminUserSummaryResponse(
+                id=u.id,
+                username=u.username,
+                display_name=u.display_name,
+                role=u.role,
+                is_active=bool(u.is_active),
+                notes=u.notes or "",
+                projects_count=len(u_projects),
+                participating_count=sum(1 for p in u_projects if bool(p.is_participating)),
+                activity_count=act_count,
+                created_at=u.created_at,
+                last_login_at=u.last_login_at,
+            )
+        )
+    return result
+
+
+@app.post("/api/admin/users", response_model=AdminUserSummaryResponse)
+def admin_create_user(
+    payload: AdminCreateUserRequest,
+    dev: User = Depends(require_developer),
+    db: Session = Depends(get_db),
+) -> AdminUserSummaryResponse:
+    username = re.sub(r"[^a-z0-9._-]", "", payload.username.strip().lower())
+    if len(username) < 3:
+        raise HTTPException(
+            status_code=400,
+            detail="Usuário deve ter pelo menos 3 caracteres (letras, números, . _ -).",
+        )
+    if db.query(User).filter(User.username == username).first():
+        raise HTTPException(
+            status_code=409,
+            detail=f"O usuário '{username}' já existe.",
+        )
+
+    new_user = User(
+        username=username,
+        display_name=payload.display_name.strip(),
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+        is_active=True,
+        notes=payload.notes.strip(),
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+
+    return AdminUserSummaryResponse(
+        id=new_user.id,
+        username=new_user.username,
+        display_name=new_user.display_name,
+        role=new_user.role,
+        is_active=True,
+        notes=new_user.notes or "",
+        projects_count=0,
+        participating_count=0,
+        activity_count=0,
+        created_at=new_user.created_at,
+        last_login_at=new_user.last_login_at,
+    )
+
+
+@app.patch("/api/admin/users/{user_id}", response_model=AdminUserSummaryResponse)
+def admin_update_user(
+    user_id: int,
+    payload: AdminUpdateUserRequest,
+    dev: User = Depends(require_developer),
+    db: Session = Depends(get_db),
+) -> AdminUserSummaryResponse:
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+    if user.id == dev.id and payload.is_active is False:
+        raise HTTPException(
+            status_code=400, detail="Você não pode desativar sua própria conta."
+        )
+    if payload.display_name is not None:
+        user.display_name = payload.display_name.strip()
+    if payload.password is not None and payload.password.strip():
+        user.password_hash = hash_password(payload.password)
+    if payload.is_active is not None:
+        user.is_active = payload.is_active
+    if payload.notes is not None:
+        user.notes = payload.notes.strip()
+    db.commit()
+    db.refresh(user)
+
+    u_projects = db.query(Project).filter(Project.owner_id == user.id).all()
+    act_count = (
+        db.query(UserActivityLog).filter(UserActivityLog.user_id == user.id).count()
+    )
+    return AdminUserSummaryResponse(
+        id=user.id,
+        username=user.username,
+        display_name=user.display_name,
+        role=user.role,
+        is_active=bool(user.is_active),
+        notes=user.notes or "",
+        projects_count=len(u_projects),
+        participating_count=sum(1 for p in u_projects if bool(p.is_participating)),
+        activity_count=act_count,
+        created_at=user.created_at,
+        last_login_at=user.last_login_at,
+    )
+
+
+@app.delete("/api/admin/users/{user_id}")
+def admin_delete_user(
+    user_id: int,
+    dev: User = Depends(require_developer),
+    db: Session = Depends(get_db),
+) -> dict:
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+    if user.id == dev.id:
+        raise HTTPException(
+            status_code=400, detail="Você não pode excluir sua própria conta de desenvolvedor."
+        )
+    # Delete projects owned by this user
+    db.query(Project).filter(Project.owner_id == user.id).delete()
+    db.delete(user)
+    db.commit()
+    return {"deleted": True, "id": user_id}
+
+
+@app.get("/api/admin/activity", response_model=List[AdminActivityLogResponse])
+def admin_list_activity(
+    user_id: Optional[int] = Query(default=None),
+    action: Optional[str] = Query(default=None),
+    limit: int = Query(default=80, ge=1, le=200),
+    dev: User = Depends(require_developer),
+    db: Session = Depends(get_db),
+) -> List[AdminActivityLogResponse]:
+    q = db.query(UserActivityLog).order_by(UserActivityLog.created_at.desc())
+    if user_id is not None:
+        q = q.filter(UserActivityLog.user_id == user_id)
+    if action and action != "ALL":
+        q = q.filter(UserActivityLog.action == action)
+    logs = q.limit(limit).all()
+
+    users_map = {u.id: u for u in db.query(User).all()}
+    items: List[AdminActivityLogResponse] = []
+    for lg in logs:
+        u = users_map.get(lg.user_id)
+        items.append(
+            AdminActivityLogResponse(
+                id=lg.id,
+                user_id=lg.user_id,
+                username=u.username if u else "desconhecido",
+                display_name=u.display_name if u else "Desconhecido",
+                action=lg.action,
+                target=lg.target,
+                details=lg.details or {},
+                ip_address=lg.ip_address,
+                created_at=lg.created_at,
+            )
+        )
+    return items
+
+
+@app.get("/api/admin/projects", response_model=List[AdminProjectItemResponse])
+def admin_list_all_projects(
+    user_id: Optional[int] = Query(default=None),
+    dev: User = Depends(require_developer),
+    db: Session = Depends(get_db),
+) -> List[AdminProjectItemResponse]:
+    q = db.query(Project).order_by(Project.created_at.desc())
+    if user_id is not None:
+        q = q.filter(Project.owner_id == user_id)
+    else:
+        # By default show projects from other users first, or all if user_id is None
+        q = q.filter(Project.owner_id != dev.id)
+    projects = q.all()
+    users_map = {u.id: u for u in db.query(User).all()}
+    result: List[AdminProjectItemResponse] = []
+    for p in projects:
+        base = _serialize_project_list_item(p).model_dump()
+        u = users_map.get(p.owner_id) if p.owner_id else None
+        result.append(
+            AdminProjectItemResponse(
+                **base,
+                owner_id=p.owner_id,
+                owner_username=u.username if u else None,
+                owner_display_name=u.display_name if u else None,
+            )
+        )
+    return result
+
+
 @app.get("/api/stats", response_model=DashboardStatsResponse)
-def get_dashboard_stats(db: Session = Depends(get_db)) -> DashboardStatsResponse:
-    projects = db.query(Project).all()
-    tasks = db.query(AirdropTask).all()
-    alerts_count = db.query(RoadmapSnapshot).count()
+def get_dashboard_stats(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DashboardStatsResponse:
+    projects = db.query(Project).filter(Project.owner_id == current_user.id).all()
+    project_ids = [p.id for p in projects]
+    tasks = (
+        db.query(AirdropTask).filter(AirdropTask.project_id.in_(project_ids)).all()
+        if project_ids
+        else []
+    )
+    alerts_count = (
+        db.query(RoadmapSnapshot)
+        .filter(RoadmapSnapshot.project_id.in_(project_ids))
+        .count()
+        if project_ids
+        else 0
+    )
 
     total_capital = sum(float(p.capital_invested_usd or 0.0) for p in projects)
     total_gas = sum(float(p.gas_spent_usd or 0.0) for p in projects)
@@ -142,14 +562,25 @@ def get_dashboard_stats(db: Session = Depends(get_db)) -> DashboardStatsResponse
 
 @app.get("/api/discover", response_model=List[DiscoverProjectItem])
 async def discover_projects(
+    request: Request,
     min_tvl: float = Query(default=100_000, ge=0),
     max_tvl: float = Query(default=1_000_000_000, ge=0),
     chain: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
     sort: str = Query(default="profitability"),
     limit: int = Query(default=24, ge=1, le=60),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> List[DiscoverProjectItem]:
+    if search and search.strip():
+        log_user_activity(
+            db,
+            current_user,
+            "DISCOVER_SEARCH",
+            search.strip(),
+            {"chain": chain or "ALL", "sort": sort},
+            request,
+        )
     defillama = DefiLlamaClient()
     gems = await defillama.discover_tokenless_gems(
         min_tvl=min_tvl,
@@ -160,7 +591,11 @@ async def discover_projects(
         limit=limit,
     )
     existing_slugs = {
-        (p.slug or "").lower() for p in db.query(Project.slug).all() if p.slug
+        (p.slug or "").lower()
+        for p in db.query(Project.slug)
+        .filter(Project.owner_id == current_user.id)
+        .all()
+        if p.slug
     }
     return [
         DiscoverProjectItem(
@@ -173,13 +608,25 @@ async def discover_projects(
 
 @app.get("/api/fomo/radar", response_model=List[FomoTokenItem])
 async def fomo_radar(
+    request: Request,
     radar_mode: str = Query(default="all", description="all, off_radar, pumping, buy_pressure"),
     chain: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
     min_liquidity: float = Query(default=10_000, ge=0),
     sort: str = Query(default="fomo_score"),
     limit: int = Query(default=30, ge=1, le=60),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> List[FomoTokenItem]:
+    if search and search.strip():
+        log_user_activity(
+            db,
+            current_user,
+            "FOMO_SEARCH",
+            search.strip(),
+            {"chain": chain or "all", "radar_mode": radar_mode},
+            request,
+        )
     items = await get_fomo_radar(
         radar_mode=radar_mode,
         chain=chain,
@@ -193,19 +640,25 @@ async def fomo_radar(
 
 @app.get("/api/projects", response_model=List[ProjectListItem])
 def list_projects(
+    request: Request,
     verdict: Optional[str] = Query(default=None, description="Filter by APPROVED, WATCHLIST, or REJECTED"),
     participating: Optional[bool] = Query(default=None, description="Filter only projects the user is participating in"),
     search: Optional[str] = Query(default=None, description="Search by name, category, or URL"),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> List[ProjectListItem]:
-    query = db.query(Project).order_by(Project.fundamental_score.desc(), Project.created_at.desc())
+    query = (
+        db.query(Project)
+        .filter(Project.owner_id == current_user.id)
+        .order_by(Project.fundamental_score.desc(), Project.created_at.desc())
+    )
     if verdict and verdict.upper() in {"APPROVED", "WATCHLIST", "REJECTED"}:
         query = query.filter(Project.verdict == verdict.upper())
     if participating is True:
         query = query.filter(Project.is_participating.is_(True))
 
     projects = query.all()
-    if search:
+    if search and search.strip():
         needle = search.strip().lower()
         projects = [
             p
@@ -216,57 +669,18 @@ def list_projects(
             or any(needle in str(c).lower() for c in (p.chains or []))
         ]
 
-    items: List[ProjectListItem] = []
-    for p in projects:
-        items.append(
-            ProjectListItem(
-                id=p.id,
-                name=p.name,
-                slug=p.slug,
-                url=p.url,
-                docs_url=p.docs_url,
-                twitter_url=p.twitter_url,
-                telegram_url=p.telegram_url,
-                instagram_url=p.instagram_url,
-                category=p.category,
-                chains=p.chains or [],
-                tvl_usd=p.tvl_usd,
-                funding_usd=p.funding_usd,
-                fundamental_score=p.fundamental_score,
-                verdict=p.verdict,
-                analysis_mode=p.analysis_mode,
-                monitoring_enabled=p.monitoring_enabled,
-                last_checked_at=p.last_checked_at,
-                created_at=p.created_at,
-                tasks_total=len(p.tasks),
-                tasks_completed=sum(1 for t in p.tasks if t.completed),
-                alerts_count=len(p.roadmap_snapshots),
-                has_waitlist=bool(p.has_waitlist),
-                has_referral=bool(p.has_referral or p.user_referral_link),
-                is_participating=bool(p.is_participating),
-                waitlist_url=p.waitlist_url,
-                user_referral_link=p.user_referral_link,
-                cost_model=(p.deep_metrics or {}).get("cost_model"),
-                profitability_rating=(p.deep_metrics or {}).get("profitability_rating"),
-                fees_30d_usd=(p.deep_metrics or {}).get("fees_30d_usd"),
-                hacks_count=int((p.deep_metrics or {}).get("hacks_count") or 0),
-                capital_invested_usd=float(p.capital_invested_usd or 0.0),
-                gas_spent_usd=float(p.gas_spent_usd or 0.0),
-                time_spent_hours=float(p.time_spent_hours or 0.0),
-                points_accumulated=p.points_accumulated or "",
-                reward_received_usd=float(p.reward_received_usd or 0.0),
-            )
-        )
-    return items
+    return [_serialize_project_list_item(p) for p in projects]
 
 
 @app.get("/api/projects/{project_id}", response_model=ProjectDetailResponse)
 def get_project_detail(
-    project_id: int, db: Session = Depends(get_db)
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> ProjectDetailResponse:
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    project = _get_accessible_project(
+        db, project_id, current_user, allow_developer=True
+    )
     return ProjectDetailResponse.model_validate(project)
 
 
@@ -279,10 +693,17 @@ def get_project_detail(
     ],
 )
 async def analyze_project(
-    payload: AnalyzeProjectRequest, db: Session = Depends(get_db)
+    payload: AnalyzeProjectRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> ProjectDetailResponse:
     normalized = normalize_url(str(payload.url))
-    existing = db.query(Project).filter(Project.url == normalized).first()
+    existing = (
+        db.query(Project)
+        .filter(Project.owner_id == current_user.id, Project.url == normalized)
+        .first()
+    )
 
     if existing and not payload.force_refresh:
         return ProjectDetailResponse.model_validate(existing)
@@ -330,7 +751,7 @@ async def analyze_project(
         # Replace old tasks on refresh
         db.query(AirdropTask).filter(AirdropTask.project_id == project.id).delete()
     else:
-        project = Project(url=normalized)
+        project = Project(url=normalized, owner_id=current_user.id)
         db.add(project)
 
     project.name = report.project_name
@@ -457,6 +878,20 @@ async def analyze_project(
     db.commit()
     db.refresh(project)
 
+    log_user_activity(
+        db,
+        current_user,
+        "ANALYZE_PROJECT",
+        f"{project.name} ({project.url})",
+        {
+            "project_id": project.id,
+            "score": project.fundamental_score,
+            "verdict": project.verdict,
+            "mode": analysis_mode,
+        },
+        request,
+    )
+
     # Notify Telegram on score upgrades/drops or newly approved projects
     if previous_score is not None and previous_verdict is not None:
         crossed_approved = previous_score < 70 and project.fundamental_score >= 70
@@ -491,10 +926,12 @@ async def analyze_project(
     "/api/projects/{project_id}",
     dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("write"))],
 )
-def delete_project(project_id: int, db: Session = Depends(get_db)) -> dict:
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+def delete_project(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = _get_accessible_project(db, project_id, current_user, allow_developer=True)
     db.delete(project)
     db.commit()
     return {"deleted": True, "id": project_id}
@@ -508,14 +945,22 @@ def delete_project(project_id: int, db: Session = Depends(get_db)) -> dict:
 def update_project_participating(
     project_id: int,
     payload: ParticipatingToggleRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProjectDetailResponse:
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    project = _get_accessible_project(db, project_id, current_user)
     project.is_participating = payload.is_participating
     db.commit()
     db.refresh(project)
+    log_user_activity(
+        db,
+        current_user,
+        "TOGGLE_PARTICIPATING",
+        project.name,
+        {"project_id": project.id, "is_participating": payload.is_participating},
+        request,
+    )
     return ProjectDetailResponse.model_validate(project)
 
 
@@ -527,11 +972,10 @@ def update_project_participating(
 def update_monitoring(
     project_id: int,
     payload: MonitorToggleRequest,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProjectDetailResponse:
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    project = _get_accessible_project(db, project_id, current_user)
     project.monitoring_enabled = payload.monitoring_enabled
     if payload.monitored_url:
         project.monitored_url = normalize_url(str(payload.monitored_url))
@@ -548,11 +992,10 @@ def update_monitoring(
 def update_project_referral(
     project_id: int,
     payload: UpdateReferralRequest,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProjectDetailResponse:
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    project = _get_accessible_project(db, project_id, current_user)
     if payload.user_referral_link is not None:
         cleaned_ref = payload.user_referral_link.strip()
         project.user_referral_link = cleaned_ref or None
@@ -576,11 +1019,10 @@ def update_project_referral(
 def update_project_tracker(
     project_id: int,
     payload: UpdateTrackerRequest,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProjectDetailResponse:
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    project = _get_accessible_project(db, project_id, current_user)
     project.capital_invested_usd = payload.capital_invested_usd
     project.gas_spent_usd = payload.gas_spent_usd
     project.time_spent_hours = payload.time_spent_hours
@@ -598,11 +1040,11 @@ def update_project_tracker(
     dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("monitor", max_per_minute=15))],
 )
 async def check_project_updates(
-    project_id: int, db: Session = Depends(get_db)
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> MonitorCheckResponse:
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    project = _get_accessible_project(db, project_id, current_user, allow_developer=True)
     return await roadmap_monitor.check_project(db, project)
 
 
@@ -626,11 +1068,15 @@ async def run_all_monitors() -> List[MonitorCheckResponse]:
     dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("write"))],
 )
 def toggle_task(
-    task_id: int, payload: TaskToggleRequest, db: Session = Depends(get_db)
+    task_id: int,
+    payload: TaskToggleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> TaskResponse:
     task = db.query(AirdropTask).filter(AirdropTask.id == task_id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    _get_accessible_project(db, task.project_id, current_user)
     task.completed = payload.completed
     task.completed_at = datetime.now(timezone.utc) if payload.completed else None
     db.commit()
@@ -642,7 +1088,9 @@ def toggle_task(
     "/api/notifications/test",
     dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("notify", max_per_minute=6))],
 )
-async def test_telegram_notification() -> dict:
+async def test_telegram_notification(
+    dev: User = Depends(require_developer),
+) -> dict:
     notifier = TelegramNotifier()
     return await notifier.send_test_alert()
 
@@ -651,8 +1099,25 @@ async def test_telegram_notification() -> dict:
     "/api/wallet/check",
     dependencies=[Depends(require_api_key), Depends(enforce_rate_limit("wallet", max_per_minute=15))],
 )
-async def check_wallet_health(payload: WalletCheckRequest) -> dict:
+async def check_wallet_health(
+    payload: WalletCheckRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     try:
-        return await check_wallet_anti_sybil(payload.address)
+        result = await check_wallet_anti_sybil(payload.address)
+        log_user_activity(
+            db,
+            current_user,
+            "WALLET_CHECK",
+            payload.address.strip(),
+            {
+                "wallet_type": result.get("wallet_type"),
+                "sybil_score": result.get("sybil_score"),
+            },
+            request,
+        )
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

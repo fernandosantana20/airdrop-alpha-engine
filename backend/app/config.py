@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     monitor_interval_minutes: int = 60
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     api_access_key: str = ""
+    auth_secret: str = ""
     cron_secret: str = ""
     rate_limit_per_minute: int = 30
 

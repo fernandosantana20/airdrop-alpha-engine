@@ -443,3 +443,94 @@ class HealthResponse(BaseModel):
     auth_required: bool = False
     monitor_interval_minutes: int
     scheduler_running: bool
+
+
+# ---------------------------------------------------------------------------
+# Auth & Developer Space Schemas
+# ---------------------------------------------------------------------------
+
+
+class AuthStatusResponse(BaseModel):
+    initialized: bool
+    auth_required: bool = True
+
+
+class AuthSetupRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64)
+    display_name: str = Field(..., min_length=2, max_length=120)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class AuthLoginRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class UserProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    display_name: str
+    role: str
+    is_active: bool
+    created_at: datetime
+    last_login_at: Optional[datetime] = None
+
+
+class AuthTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserProfileResponse
+
+
+class AdminCreateUserRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64)
+    display_name: str = Field(..., min_length=2, max_length=120)
+    password: str = Field(..., min_length=6, max_length=128)
+    role: Literal["user", "developer"] = "user"
+    notes: str = Field(default="", max_length=500)
+
+
+class AdminUpdateUserRequest(BaseModel):
+    display_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    password: Optional[str] = Field(default=None, min_length=6, max_length=128)
+    is_active: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class AdminUserSummaryResponse(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    role: str
+    is_active: bool
+    notes: str = ""
+    projects_count: int = 0
+    participating_count: int = 0
+    activity_count: int = 0
+    created_at: datetime
+    last_login_at: Optional[datetime] = None
+
+
+class AdminActivityLogResponse(BaseModel):
+    id: int
+    user_id: int
+    username: str
+    display_name: str
+    action: str
+    target: str
+    details: Dict[str, Any] = Field(default_factory=dict)
+    ip_address: Optional[str] = None
+    created_at: datetime
+
+
+class AdminProjectItemResponse(ProjectListItem):
+    owner_id: Optional[int] = None
+    owner_username: Optional[str] = None
+    owner_display_name: Optional[str] = None
