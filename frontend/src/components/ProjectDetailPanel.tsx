@@ -323,17 +323,17 @@ export function ProjectDetailPanel({
   const completedCount = project.tasks.filter((t) => t.completed).length;
 
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] w-full overflow-y-auto bg-canvas">
-      {/* Floating Sticky Top Bar — Full Fluid Responsive Width */}
+    <div className="fixed inset-0 z-50 h-[100dvh] w-full overflow-x-hidden overflow-y-auto bg-canvas">
+      {/* Floating Sticky Top Bar — 100% Mobile Safe */}
       <div className="sticky top-0 z-30 w-full px-2.5 pt-2 sm:px-5 sm:pt-3 lg:px-8 xl:px-10">
-        <div className="mx-auto flex w-full max-w-[1800px] items-center justify-between gap-2 rounded-2xl border border-border bg-surface/90 px-3 py-2 shadow-sm backdrop-blur-md sm:px-4">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="mx-auto flex w-full max-w-[1800px] items-center justify-between gap-1.5 rounded-2xl border border-border bg-surface/90 px-2.5 py-2 shadow-sm backdrop-blur-md sm:gap-2 sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               onClick={onClose}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs font-medium text-fg-secondary transition hover:border-border-strong hover:text-fg shrink-0"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2 text-xs font-medium text-fg-secondary transition hover:border-border-strong hover:text-fg shrink-0 sm:px-2.5"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden xs:inline sm:inline">Voltar</span>
+              <span className="hidden sm:inline">Voltar</span>
             </button>
 
             <div className="min-w-0">
@@ -356,7 +356,7 @@ export function ProjectDetailPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0 sm:gap-1.5">
             <button
               onClick={handleToggleParticipatingClick}
               disabled={togglingParticipating}
@@ -365,7 +365,7 @@ export function ProjectDetailPanel({
                   ? "Você está participando deste airdrop (clique para desativar)"
                   : "Ativar participação neste airdrop"
               }
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition disabled:opacity-50 ${
+              className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition disabled:opacity-50 sm:gap-1.5 sm:px-2.5 sm:text-xs ${
                 project.is_participating
                   ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                   : "border-border bg-canvas/80 text-fg-secondary hover:border-border-strong hover:text-fg"
@@ -378,20 +378,22 @@ export function ProjectDetailPanel({
               ) : (
                 <Circle className="h-3.5 w-3.5" />
               )}
-              <span>{project.is_participating ? "Participando" : "Participar"}</span>
+              <span className="hidden xs:inline sm:inline">
+                {project.is_participating ? "Participando" : "Participar"}
+              </span>
             </button>
 
             <button
               onClick={handleCopyDossier}
               title="Copiar dossiê completo em Markdown"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+              className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
             >
               {copied ? (
                 <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
               )}
-              <span className="hidden sm:inline">{copied ? "Copiado" : "Copiar"}</span>
+              <span>{copied ? "Copiado" : "Copiar"}</span>
             </button>
 
             <button

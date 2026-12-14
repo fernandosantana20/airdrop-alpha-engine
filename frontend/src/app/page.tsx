@@ -4,12 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpDown,
   Brain,
+  Database,
   Eye,
   Flame,
   KeyRound,
   Loader2,
   LogOut,
+  Menu,
   Radar,
+  RefreshCw,
   Search,
   Send,
   Shield,
@@ -78,6 +81,8 @@ export default function DashboardPage() {
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isRunningMonitor, setIsRunningMonitor] = useState(false);
+  const [isSyncingDb, setIsSyncingDb] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [showTelegramModal, setShowTelegramModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -325,6 +330,40 @@ export default function DashboardPage() {
     }
   }, [projects, sortBy]);
 
+  const handleSyncDatabase = async () => {
+    if (!currentUser) return;
+    setIsSyncingDb(true);
+    setBanner(null);
+    try {
+      const [me] = await Promise.all([
+        api.authMe(),
+        loadData(),
+        selectedProject
+          ? api.getProject(selectedProject.id).then(setSelectedProject).catch(() => {})
+          : Promise.resolve(),
+      ]);
+      setCurrentUser(me);
+      const nowTime = new Intl.DateTimeFormat("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }).format(new Date());
+      setBanner({
+        type: "success",
+        text: `Banco de dados sincronizado às ${nowTime}.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: "error",
+        text: `Erro ao sincronizar banco: ${
+          err instanceof Error ? err.message : "erro"
+        }`,
+      });
+    } finally {
+      setIsSyncingDb(false);
+    }
+  };
+
   const handleRunAllMonitors = async () => {
     setIsRunningMonitor(true);
     setBanner(null);
@@ -370,17 +409,20 @@ export default function DashboardPage() {
   const isDeveloper = currentUser.role === "developer";
 
   return (
-    <div className="min-h-[100dvh] w-full pb-12">
-      {/* Floating Glass Navbar — 30% Secondary Surface + 10% Brand Identity */}
+    <div className="min-h-[100dvh] w-full max-w-full overflow-x-hidden pb-12">
+      {/* Floating Glass Navbar — 100% Mobile-First Responsive */}
       <div className="sticky top-0 z-40 w-full px-2.5 pt-2 sm:px-5 sm:pt-3 lg:px-8 xl:px-10">
-        <header className="mx-auto flex w-full max-w-[1800px] items-center justify-between gap-2 rounded-2xl border border-border/90 bg-surface/85 px-3 py-2.5 shadow-lg shadow-black/[0.03] backdrop-blur-xl dark:shadow-black/30 sm:px-4">
-          <BrandLogo
-            size="md"
-            showSubtitle
-            subtitle="Due Diligence Web3 · Smart Money · Anti-Sybil · Radars"
-          />
+        <header className="mx-auto flex w-full max-w-[1800px] items-center justify-between gap-2 rounded-2xl border border-border/90 bg-surface/90 px-3 py-2 shadow-lg shadow-black/[0.03] backdrop-blur-xl dark:shadow-black/30 sm:px-4 sm:py-2.5">
+          <div className="min-w-0 flex-1">
+            <BrandLogo
+              size="sm"
+              showSubtitle
+              subtitle="Due Diligence Web3 · Smart Money · Anti-Sybil · Radars"
+            />
+          </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Desktop Action Bar (lg+) */}
+          <div className="hidden lg:flex items-center gap-1.5 shrink-0">
             {isDeveloper && (
               <button
                 onClick={() => setShowDevSpace(true)}
@@ -388,7 +430,7 @@ export default function DashboardPage() {
                 className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-brand/40 bg-brand/10 px-2.5 text-xs font-semibold text-brand transition hover:bg-brand/20"
               >
                 <Shield className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">Dev</span>
+                <span>Dev</span>
               </button>
             )}
             {health?.auth_required && isDeveloper && (
@@ -401,9 +443,23 @@ export default function DashboardPage() {
                 className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
               >
                 <KeyRound className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden md:inline">Chave</span>
+                <span>Chave</span>
               </button>
             )}
+
+            <button
+              onClick={handleSyncDatabase}
+              disabled={isSyncingDb}
+              title="Sincronizar dados com o banco de dados agora"
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-2.5 text-xs font-medium text-fg-secondary transition hover:border-brand/40 hover:text-fg disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 shrink-0 text-brand ${
+                  isSyncingDb ? "animate-spin" : ""
+                }`}
+              />
+              <span>Sincronizar</span>
+            </button>
 
             <button
               onClick={() => setShowWalletModal(true)}
@@ -411,7 +467,7 @@ export default function DashboardPage() {
               className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
             >
               <Wallet className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Carteira</span>
+              <span>Carteira</span>
             </button>
 
             <button
@@ -420,7 +476,7 @@ export default function DashboardPage() {
               className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
             >
               <Send className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Telegram</span>
+              <span>Telegram</span>
             </button>
 
             <button
@@ -434,7 +490,7 @@ export default function DashboardPage() {
                   isRunningMonitor ? "animate-spin" : ""
                 }`}
               />
-              <span className="hidden md:inline">Roadmaps</span>
+              <span>Roadmaps</span>
             </button>
 
             <button
@@ -467,7 +523,7 @@ export default function DashboardPage() {
                     .toUpperCase()}
                 </span>
               )}
-              <span className="hidden md:inline max-w-[90px] truncate">
+              <span className="max-w-[90px] truncate">
                 {currentUser.display_name.split(" ")[0]}
               </span>
             </button>
@@ -480,14 +536,164 @@ export default function DashboardPage() {
               <LogOut className="h-3.5 w-3.5 shrink-0" />
             </button>
           </div>
+
+          {/* Compact Mobile Action Bar (< lg) — Never overflows 360px+ screens */}
+          <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+            <button
+              onClick={handleSyncDatabase}
+              disabled={isSyncingDb}
+              title="Sincronizar banco de dados"
+              aria-label="Sincronizar banco de dados"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-border bg-canvas/80 text-brand transition hover:border-brand/40 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isSyncingDb ? "animate-spin" : ""}`}
+              />
+            </button>
+
+            <button
+              onClick={() => setShowProfileModal(true)}
+              title={`Meu Perfil (${currentUser.display_name})`}
+              aria-label="Meu Perfil"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-border bg-canvas/80 transition hover:border-brand/40"
+            >
+              {currentUser.avatar_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={currentUser.avatar_url}
+                  alt={currentUser.display_name}
+                  className="h-5 w-5 rounded-full object-cover ring-1 ring-brand/40"
+                />
+              ) : (
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand/15 text-[10px] font-bold text-brand">
+                  {(currentUser.display_name || currentUser.username)
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              title="Abrir menu"
+              aria-label="Abrir menu"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-border bg-canvas/80 text-fg transition hover:border-border-strong"
+            >
+              {mobileMenuOpen ? (
+                <X className="h-4 w-4" />
+              ) : (
+                <Menu className="h-4 w-4" />
+              )}
+            </button>
+          </div>
         </header>
+
+        {/* Mobile Dropdown Menu Drawer (< lg) */}
+        {mobileMenuOpen && (
+          <div className="mx-auto mt-2 w-full max-w-[1800px] rounded-2xl border border-border bg-surface/95 p-3 shadow-xl backdrop-blur-xl lg:hidden">
+            <div className="mb-2.5 flex items-center justify-between border-b border-border pb-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-fg">
+                  {currentUser.display_name}
+                </p>
+                <p className="font-mono-code text-[11px] text-fg-muted">
+                  @{currentUser.username}
+                </p>
+              </div>
+              <ThemeToggle />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {isDeveloper && (
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowDevSpace(true);
+                  }}
+                  className="col-span-2 flex items-center justify-center gap-2 rounded-xl border border-brand/40 bg-brand/10 px-3 py-2.5 text-xs font-semibold text-brand"
+                >
+                  <Shield className="h-4 w-4" />
+                  Espaço do Desenvolvedor
+                </button>
+              )}
+
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleSyncDatabase();
+                }}
+                disabled={isSyncingDb}
+                className="flex items-center gap-2 rounded-xl border border-border bg-canvas px-3 py-2.5 text-xs font-medium text-fg"
+              >
+                <Database className="h-3.5 w-3.5 text-brand shrink-0" />
+                Sincronizar BD
+              </button>
+
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowWalletModal(true);
+                }}
+                className="flex items-center gap-2 rounded-xl border border-border bg-canvas px-3 py-2.5 text-xs font-medium text-fg"
+              >
+                <Wallet className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
+                Carteira
+              </button>
+
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowTelegramModal(true);
+                }}
+                className="flex items-center gap-2 rounded-xl border border-border bg-canvas px-3 py-2.5 text-xs font-medium text-fg"
+              >
+                <Send className="h-3.5 w-3.5 text-sky-500 shrink-0" />
+                Telegram
+              </button>
+
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleRunAllMonitors();
+                }}
+                disabled={isRunningMonitor}
+                className="flex items-center gap-2 rounded-xl border border-border bg-canvas px-3 py-2.5 text-xs font-medium text-fg"
+              >
+                <Radar className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
+                Roadmaps
+              </button>
+
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowPasswordModal(true);
+                }}
+                className="flex items-center gap-2 rounded-xl border border-border bg-canvas px-3 py-2.5 text-xs font-medium text-fg"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
+                Alterar Senha
+              </button>
+
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleLogout();
+                }}
+                className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-medium text-rose-600 dark:text-rose-400"
+              >
+                <LogOut className="h-3.5 w-3.5 shrink-0" />
+                Sair da Conta
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main Content — Full Fluid Responsive Width */}
       <main className="mx-auto w-full max-w-[1800px] px-2.5 pt-4 sm:px-5 sm:pt-6 lg:px-8 xl:px-10">
-        {/* Primary Navigation Dock */}
+        {/* Primary Navigation Dock — Smooth horizontal scroll on small phones */}
         <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="no-scrollbar inline-flex max-w-full self-start overflow-x-auto rounded-2xl border border-border bg-surface/95 p-1.5 shadow-sm dark:shadow-black/20">
+          <div className="no-scrollbar flex w-full sm:w-auto items-center gap-1 overflow-x-auto rounded-2xl border border-border bg-surface/95 p-1.5 shadow-sm dark:shadow-black/20">
             <button
               onClick={() => setActiveView("portfolio")}
               className={`whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${

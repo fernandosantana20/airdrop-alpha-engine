@@ -52,6 +52,12 @@
     color-scheme: dark;
   }
 
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
   body {
     background-color: rgb(var(--bg-canvas));
     background-image:
