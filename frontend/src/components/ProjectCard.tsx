@@ -76,18 +76,32 @@ export function ProjectCard({
   return (
     <div
       onClick={() => onSelect(project.id)}
-      className={`group cursor-pointer rounded-xl border bg-surface p-4 shadow-sm transition hover:border-border-strong hover:bg-elevated/60 dark:shadow-none ${
+      className={`group relative cursor-pointer overflow-hidden rounded-2xl border bg-surface/95 p-4 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-md dark:shadow-black/20 ${
         project.is_participating
-          ? "border-emerald-500/50 ring-1 ring-emerald-500/20"
+          ? "border-brand/55 ring-1 ring-brand/25"
           : "border-border"
       }`}
     >
+      {/* Subtle top score bar (10% accent visual indicator) */}
+      <div className="absolute inset-x-0 top-0 h-[2px] bg-track/60">
+        <div
+          className={`h-full transition-all ${
+            project.fundamental_score >= 70
+              ? "bg-brand"
+              : project.fundamental_score >= 50
+              ? "bg-amber-500"
+              : "bg-rose-500"
+          }`}
+          style={{ width: `${Math.max(6, Math.min(100, project.fundamental_score))}%` }}
+        />
+      </div>
+
       {/* Top row: Name + Score */}
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3 pt-0.5">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
-            <h3 className="truncate text-base font-semibold text-fg">
+            <h3 className="font-display truncate text-base font-semibold text-fg">
               {project.name}
             </h3>
           </div>

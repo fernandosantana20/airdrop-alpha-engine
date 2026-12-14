@@ -43,18 +43,18 @@ export function AnalyzeForm({ onAnalyze, isLoading }: AnalyzeFormProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-xl border border-border bg-surface p-3 shadow-sm dark:shadow-none"
+      className="rounded-2xl border border-border bg-surface/95 p-3.5 shadow-sm transition focus-within:border-brand/50 focus-within:ring-2 focus-within:ring-brand/15 dark:shadow-black/20"
     >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
         <div className="relative flex-1">
-          <Globe className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+          <Globe className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand" />
           <input
             type="text"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="Cole a URL do projeto (ex: https://tori.finance)"
+            placeholder="Cole a URL do protocolo para auditoria profunda (ex: https://tori.finance)"
             disabled={isLoading}
-            className="w-full rounded-lg border border-border bg-canvas py-2.5 pl-9 pr-3 text-base sm:text-sm text-fg placeholder:text-fg-muted focus:border-border-strong focus:outline-none disabled:opacity-60"
+            className="w-full rounded-xl border border-border bg-canvas/85 py-2.5 pl-10 pr-3.5 text-base sm:text-sm text-fg placeholder:text-fg-muted focus:border-brand/50 focus:outline-none disabled:opacity-60"
             required
           />
         </div>
@@ -62,7 +62,7 @@ export function AnalyzeForm({ onAnalyze, isLoading }: AnalyzeFormProps) {
         <button
           type="submit"
           disabled={isLoading || !url.trim()}
-          className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-btn px-4 py-2.5 text-sm font-medium text-btn-fg transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-btn px-5 py-2.5 text-sm font-semibold text-btn-fg shadow-md shadow-brand/20 transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40"
         >
           {isLoading ? (
             <>

@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
 import type { UserProfile } from "@/types/airdrop";
 import { api, setStoredAuthToken } from "@/lib/api";
+import { BrandLogo } from "./BrandLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface AuthScreenProps {
@@ -46,39 +47,31 @@ export function AuthScreen({ initialized, onAuthenticated }: AuthScreenProps) {
   };
 
   return (
-    <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-canvas px-4 py-10">
-      <div className="fixed right-4 top-4">
+    <div className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center px-4 py-10">
+      <div className="fixed right-4 top-4 z-10">
         <ThemeToggle />
       </div>
 
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-canvas text-fg">
-            {initialized ? (
-              <Lock className="h-4 w-4" />
-            ) : (
-              <ShieldCheck className="h-4 w-4 text-emerald-500" />
-            )}
-          </div>
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-fg">
-              Airdrop Alpha
-            </h1>
-            <p className="text-[11px] text-fg-muted">
-              {initialized
-                ? "Acesso privado · Faça login para continuar"
-                : "Setup inicial · Criar conta de Desenvolvedor"}
-            </p>
-          </div>
+      <div className="w-full max-w-md rounded-2xl border border-border bg-surface/95 p-7 shadow-xl shadow-black/5 backdrop-blur-xl dark:shadow-black/40">
+        <div className="flex flex-col items-center text-center">
+          <BrandLogo size="lg" />
+          <p className="mt-2.5 text-xs text-fg-muted">
+            {initialized
+              ? "Terminal privado de Due Diligence Web3 & Alpha Radars"
+              : "Setup inicial · Criar conta principal de Desenvolvedor"}
+          </p>
         </div>
 
         {!initialized && (
-          <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-[11px] text-emerald-700 dark:text-emerald-300">
-            Crie sua conta principal de <strong>Desenvolvedor</strong>. Todos os projetos já analisados serão vinculados automaticamente a ela e o setup será travado em seguida.
+          <div className="mt-5 flex items-start gap-2 rounded-xl border border-brand/30 bg-brand/10 p-3 text-[11px] text-fg-secondary">
+            <ShieldCheck className="mt-0.5 h-4 w-4 text-brand shrink-0" />
+            <span>
+              Crie sua conta principal de <strong className="text-fg">Desenvolvedor</strong>. Todos os projetos já analisados serão vinculados automaticamente a ela e o setup será travado em seguida.
+            </span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
             <label className="mb-1 block text-xs font-medium text-fg-secondary">
               Usuário
@@ -149,7 +142,7 @@ export function AuthScreen({ initialized, onAuthenticated }: AuthScreenProps) {
           <button
             type="submit"
             disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-btn py-2.5 text-xs font-semibold text-btn-fg transition hover:opacity-90 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-btn py-2.5 text-xs font-semibold text-btn-fg shadow-md shadow-brand/20 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
           >
             {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {initialized ? "Entrar" : "Criar Conta de Desenvolvedor"}

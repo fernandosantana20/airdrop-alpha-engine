@@ -34,6 +34,7 @@ import {
 import { AnalyzeForm } from "@/components/AnalyzeForm";
 import { ArkhamRadar } from "@/components/ArkhamRadar";
 import { AuthScreen } from "@/components/AuthScreen";
+import { BrandLogo } from "@/components/BrandLogo";
 import { ChangePasswordModal } from "@/components/ChangePasswordModal";
 import { DevSpaceModal } from "@/components/DevSpaceModal";
 import { DiscoverRadar } from "@/components/DiscoverRadar";
@@ -370,38 +371,21 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-[100dvh] w-full pb-12">
-      {/* Floating Top Navbar — Full Fluid Responsive Width */}
+      {/* Floating Glass Navbar — 30% Secondary Surface + 10% Brand Identity */}
       <div className="sticky top-0 z-40 w-full px-2.5 pt-2 sm:px-5 sm:pt-3 lg:px-8 xl:px-10">
-        <header className="mx-auto flex w-full max-w-[1800px] items-center justify-between gap-2 rounded-2xl border border-border bg-surface/90 px-3 py-2.5 shadow-sm backdrop-blur-md sm:px-4">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span
-              className={`h-2 w-2 rounded-full shrink-0 ${
-                health?.telegram_configured
-                  ? "bg-emerald-500 dark:bg-emerald-400"
-                  : "bg-fg-muted"
-              }`}
-              title={
-                health?.telegram_configured
-                  ? "Telegram conectado"
-                  : "Telegram desconectado"
-              }
-            />
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold tracking-tight text-fg sm:text-base">
-                Airdrop Alpha
-              </h1>
-              <p className="hidden text-[11px] text-fg-muted md:block">
-                Due diligence Web3 · Redes · Canais · Roadmap · Anti-Sybil
-              </p>
-            </div>
-          </div>
+        <header className="mx-auto flex w-full max-w-[1800px] items-center justify-between gap-2 rounded-2xl border border-border/90 bg-surface/85 px-3 py-2.5 shadow-lg shadow-black/[0.03] backdrop-blur-xl dark:shadow-black/30 sm:px-4">
+          <BrandLogo
+            size="md"
+            showSubtitle
+            subtitle="Due Diligence Web3 · Smart Money · Anti-Sybil · Radars"
+          />
 
           <div className="flex items-center gap-1.5 shrink-0">
             {isDeveloper && (
               <button
                 onClick={() => setShowDevSpace(true)}
-                title="Espaço do Desenvolvedor — Gerenciar usuários e acompanhar análises"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 transition hover:bg-emerald-500/20"
+                title="Espaço do Desenvolvedor — Dashboard global e gestão de acessos"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-brand/40 bg-brand/10 px-2.5 text-xs font-semibold text-brand transition hover:bg-brand/20"
               >
                 <Shield className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">Dev</span>
@@ -414,22 +398,17 @@ export default function DashboardPage() {
                   setShowApiKeyModal(true);
                 }}
                 title="Configurar chave de acesso da API (X-API-Key)"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
               >
                 <KeyRound className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden md:inline">Chave</span>
               </button>
             )}
-            {health && (
-              <span className="hidden lg:inline-flex h-8 items-center rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary">
-                {health.gemini_configured ? "Gemini" : "Heurístico"}
-              </span>
-            )}
 
             <button
               onClick={() => setShowWalletModal(true)}
               title="Verificar saúde Anti-Sybil da sua carteira EVM / Solana"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
             >
               <Wallet className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Carteira</span>
@@ -438,7 +417,7 @@ export default function DashboardPage() {
             <button
               onClick={() => setShowTelegramModal(true)}
               title="Configurar alertas no seu Telegram"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
             >
               <Send className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Telegram</span>
@@ -448,23 +427,23 @@ export default function DashboardPage() {
               onClick={handleRunAllMonitors}
               disabled={isRunningMonitor}
               title="Verificar atualizações de roadmaps"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg disabled:opacity-50"
             >
               <Radar
                 className={`h-3.5 w-3.5 shrink-0 ${
                   isRunningMonitor ? "animate-spin" : ""
                 }`}
               />
-              <span className="hidden sm:inline">Roadmaps</span>
+              <span className="hidden md:inline">Roadmaps</span>
             </button>
 
             <button
               onClick={() => setShowPasswordModal(true)}
               title="Atualizar minha senha"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-2.5 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
             >
               <KeyRound className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden lg:inline">Senha</span>
+              <span className="hidden xl:inline">Senha</span>
             </button>
 
             <ThemeToggle />
@@ -472,17 +451,17 @@ export default function DashboardPage() {
             <button
               onClick={() => setShowProfileModal(true)}
               title={`Meu Perfil (${currentUser.display_name})`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-1.5 pr-2 text-xs text-fg-secondary transition hover:border-border-strong hover:text-fg"
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-canvas/80 px-1.5 pr-2 text-xs font-medium text-fg transition hover:border-brand/40"
             >
               {currentUser.avatar_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={currentUser.avatar_url}
                   alt={currentUser.display_name}
-                  className="h-5 w-5 rounded-full object-cover shrink-0"
+                  className="h-5 w-5 rounded-full object-cover ring-1 ring-brand/40 shrink-0"
                 />
               ) : (
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-elevated text-[10px] font-bold text-fg shrink-0">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand/15 text-[10px] font-bold text-brand shrink-0">
                   {(currentUser.display_name || currentUser.username)
                     .slice(0, 2)
                     .toUpperCase()}
@@ -496,7 +475,7 @@ export default function DashboardPage() {
             <button
               onClick={handleLogout}
               title={`Sair (@${currentUser.username})`}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-canvas/80 px-2 text-xs text-fg-muted transition hover:border-rose-500/40 hover:text-rose-600 dark:hover:text-rose-400"
+              className="inline-flex h-8 items-center gap-1 rounded-xl border border-border bg-canvas/80 px-2 text-xs text-fg-muted transition hover:border-rose-500/40 hover:text-rose-600 dark:hover:text-rose-400"
             >
               <LogOut className="h-3.5 w-3.5 shrink-0" />
             </button>
@@ -506,101 +485,125 @@ export default function DashboardPage() {
 
       {/* Main Content — Full Fluid Responsive Width */}
       <main className="mx-auto w-full max-w-[1800px] px-2.5 pt-4 sm:px-5 sm:pt-6 lg:px-8 xl:px-10">
-        {/* Top View Switch + Inline KPI Strip */}
-        <section className="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="no-scrollbar inline-flex max-w-full self-start overflow-x-auto rounded-xl border border-border bg-surface p-1">
+        {/* Primary Navigation Dock */}
+        <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="no-scrollbar inline-flex max-w-full self-start overflow-x-auto rounded-2xl border border-border bg-surface/95 p-1.5 shadow-sm dark:shadow-black/20">
             <button
               onClick={() => setActiveView("portfolio")}
-              className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
+              className={`whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                 activeView === "portfolio"
-                  ? "bg-btn text-btn-fg"
-                  : "text-fg-muted hover:text-fg"
+                  ? "bg-btn text-btn-fg shadow-sm shadow-brand/25"
+                  : "text-fg-secondary hover:bg-elevated hover:text-fg"
               }`}
             >
               Meus Projetos
             </button>
             <button
               onClick={() => setActiveView("discover")}
-              className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
+              className={`whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                 activeView === "discover"
-                  ? "bg-btn text-btn-fg"
-                  : "text-fg-muted hover:text-fg"
+                  ? "bg-btn text-btn-fg shadow-sm shadow-brand/25"
+                  : "text-fg-secondary hover:bg-elevated hover:text-fg"
               }`}
             >
               Descobrir Alpha
             </button>
             <button
               onClick={() => setActiveView("fomo")}
-              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                 activeView === "fomo"
-                  ? "bg-btn text-btn-fg"
-                  : "text-fg-muted hover:text-fg"
+                  ? "bg-btn text-btn-fg shadow-sm shadow-brand/25"
+                  : "text-fg-secondary hover:bg-elevated hover:text-fg"
               }`}
             >
-              <Flame className="h-3 w-3 text-orange-500" />
+              <Flame
+                className={`h-3.5 w-3.5 ${
+                  activeView === "fomo" ? "text-btn-fg" : "text-orange-500"
+                }`}
+              />
               FOMO
             </button>
             <button
               onClick={() => setActiveView("nansen")}
-              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                 activeView === "nansen"
-                  ? "bg-btn text-btn-fg"
-                  : "text-fg-muted hover:text-fg"
+                  ? "bg-btn text-btn-fg shadow-sm shadow-brand/25"
+                  : "text-fg-secondary hover:bg-elevated hover:text-fg"
               }`}
             >
-              <Brain className="h-3 w-3 text-emerald-500" />
+              <Brain
+                className={`h-3.5 w-3.5 ${
+                  activeView === "nansen" ? "text-btn-fg" : "text-brand"
+                }`}
+              />
               Nansen
             </button>
             <button
               onClick={() => setActiveView("arkham")}
-              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                 activeView === "arkham"
-                  ? "bg-btn text-btn-fg"
-                  : "text-fg-muted hover:text-fg"
+                  ? "bg-btn text-btn-fg shadow-sm shadow-brand/25"
+                  : "text-fg-secondary hover:bg-elevated hover:text-fg"
               }`}
             >
-              <Eye className="h-3 w-3 text-violet-500" />
+              <Eye
+                className={`h-3.5 w-3.5 ${
+                  activeView === "arkham" ? "text-btn-fg" : "text-violet-500"
+                }`}
+              />
               Arkham
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
-            <span>
-              Auditados{" "}
-              <strong className="ml-1 font-mono-code text-fg">
+          {health && (
+            <div className="hidden sm:inline-flex items-center gap-2 rounded-xl border border-border bg-surface/80 px-3 py-1.5 text-[11px] text-fg-secondary">
+              <span className="h-2 w-2 rounded-full bg-brand animate-pulse" />
+              <span>
+                Motor{" "}
+                <strong className="font-medium text-fg">
+                  {health.gemini_configured ? "Gemini AI" : "Heurístico"}
+                </strong>
+              </span>
+            </div>
+          )}
+        </section>
+
+        {/* Bento KPI Strip (Portfolio Overview) */}
+        {activeView === "portfolio" && (
+          <section className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="rounded-2xl border border-border bg-surface/95 px-4 py-3 shadow-sm dark:shadow-black/15">
+              <div className="text-[11px] font-medium text-fg-muted">Auditados</div>
+              <div className="mt-1 font-mono-code text-xl font-bold text-fg">
                 {stats?.total_projects ?? 0}
-              </strong>
-            </span>
-            <span>
-              Participando{" "}
-              <strong className="ml-1 font-mono-code text-emerald-600 dark:text-emerald-400">
+              </div>
+            </div>
+            <div className="rounded-2xl border border-brand/30 bg-surface/95 px-4 py-3 shadow-sm dark:shadow-black/15">
+              <div className="text-[11px] font-medium text-fg-muted">Participando</div>
+              <div className="mt-1 font-mono-code text-xl font-bold text-brand">
                 {stats?.participating_projects ?? 0}
-              </strong>
-            </span>
-            <span>
-              Aprovados{" "}
-              <strong className="ml-1 font-mono-code text-emerald-600 dark:text-emerald-400">
+              </div>
+            </div>
+            <div className="rounded-2xl border border-border bg-surface/95 px-4 py-3 shadow-sm dark:shadow-black/15">
+              <div className="text-[11px] font-medium text-fg-muted">Aprovados (≥70)</div>
+              <div className="mt-1 font-mono-code text-xl font-bold text-emerald-600 dark:text-emerald-400">
                 {stats?.approved_projects ?? 0}
-              </strong>
-            </span>
-            <span>
-              Capital{" "}
-              <strong className="ml-1 font-mono-code text-fg">
-                {formatUsd(stats?.total_capital_usd ?? 0)}
-              </strong>
-            </span>
-            <span>
-              Tempo{" "}
-              <strong className="ml-1 font-mono-code text-fg">
-                {(stats?.total_hours ?? 0).toFixed(1)}h
-              </strong>
-            </span>
-            <span>
-              Líquido{" "}
-              <strong
-                className={`ml-1 font-mono-code ${
+              </div>
+            </div>
+            <div className="rounded-2xl border border-border bg-surface/95 px-4 py-3 shadow-sm dark:shadow-black/15">
+              <div className="text-[11px] font-medium text-fg-muted">Capital · Tempo</div>
+              <div className="mt-1 font-mono-code text-base sm:text-lg font-bold text-fg">
+                {formatUsd(stats?.total_capital_usd ?? 0)}{" "}
+                <span className="text-xs font-normal text-fg-muted">
+                  · {(stats?.total_hours ?? 0).toFixed(1)}h
+                </span>
+              </div>
+            </div>
+            <div className="col-span-2 sm:col-span-1 rounded-2xl border border-border bg-surface/95 px-4 py-3 shadow-sm dark:shadow-black/15">
+              <div className="text-[11px] font-medium text-fg-muted">Resultado Líquido</div>
+              <div
+                className={`mt-1 font-mono-code text-xl font-bold ${
                   (stats?.net_roi_usd ?? 0) > 0
-                    ? "text-emerald-600 dark:text-emerald-400"
+                    ? "text-brand"
                     : (stats?.net_roi_usd ?? 0) < 0
                     ? "text-rose-600 dark:text-rose-400"
                     : "text-fg"
@@ -608,10 +611,10 @@ export default function DashboardPage() {
               >
                 {(stats?.net_roi_usd ?? 0) >= 0 ? "+" : "-"}$
                 {Math.abs(stats?.net_roi_usd ?? 0).toFixed(0)}
-              </strong>
-            </span>
-          </div>
-        </section>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Banner */}
         {banner && (
